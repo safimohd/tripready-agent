@@ -165,7 +165,7 @@ def run(ai, w, sender, chat, meaning=None):
     talk = "\n".join(f"<traveller_message>{t}</traveller_message>" if r == "traveller" else f"You asked: {t}" for r, t in chat)
     if meaning:
         talk += f"\n\nThe last message in plain English (written in {meaning['language']}):\n<traveller_message>{meaning['english']}</traveller_message>"
-    msgs = [{"role": "system", "content": system(w)}, {"role": "user", "content": f"New WhatsApp chat with {sender}:\n{talk}"}]
+    msgs = [{"role": "system", "content": system(w)}, {"role": "user", "content": f"New WhatsApp chat with {sender}:\n{talk}\n\nThe organiser reads the plan in English. In propose_plan, write understood, why, reason and unsure in plain English, never in Hindi. Only ask_traveller uses the traveller's language."}]
     trace, tokens, nudged, improved, bad_questions, guesses = [], 0, False, False, 0, 0
     said = " ".join([t for role, t in chat if role == "traveller"] + ([meaning["english"]] if meaning else []))
     asked = sum(r == "agent" for r, _ in chat)
