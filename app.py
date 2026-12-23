@@ -417,6 +417,7 @@ def trips():
         info, paid, need = t["trip"], W.paid_count(t), t["rules"]["minimum"]
         kind, label = tag_of(t)
         new = messages_left(t)
+        same = ". Same camp, second date" if any(x["next_world"] is t for x in every) else ""
         with cell.container(border=True):
             if t["off"]:
                 done = t["off"]["done"]
@@ -425,7 +426,7 @@ def trips():
             else:
                 middle = f"<div class='bar'><i style='width:{100 * paid / info['seats']:.0f}%'></i><u style='left:{100 * need / info['seats']:.0f}%'></u></div>"
                 facts = [f"{paid} paid of {info['seats']} seats, minimum {need}", f"{inr(W.owed(t))} to collect" if W.owed(t) else f"{inr(t['held'])} held"]
-            st.html(f"<div class='card'><div><h3>{esc(info['name'])}</h3><span class='muted'>{info['date']}, {'was due to leave tomorrow' if t['off'] else 'leaves tomorrow' if info['days_left'] == 1 else 'in ' + str(info['days_left']) + ' days'}</span></div>"
+            st.html(f"<div class='card'><div><h3>{esc(info['name'])}</h3><span class='muted'>{info['date']}, {'was due to leave tomorrow' if t['off'] else 'leaves tomorrow' if info['days_left'] == 1 else 'in ' + str(info['days_left']) + ' days'}{same}</span></div>"
                     f"<span class='tag {kind}'>{label}</span></div>{middle}<div class='facts'><span>{facts[0]}</span><span>{facts[1]}</span></div>")
             text = "Open trip" if not new else "Review the replies" if t["off"] else f"Open trip, {new} new message{'s' if new > 1 else ''}"
             st.button(text, key=f"trip_{info['id']}", width="stretch", type="primary" if new else "secondary", on_click=go_trip,

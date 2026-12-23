@@ -40,7 +40,7 @@ def new_worlds():
         _trip("gokarna23", "Gokarna beach trek", "Sat 23 Jan", "Saturday 23 January, 6 AM", 8, 15, 5000, 10, "Saturday 30 January",
               _solo(["Sana", "Aditya", "Bhavna", "Cyrus", "Divya", "Gaurav", "Hina", "Ishan", "Jaya", "Kabir", "Lina", "Mohit", "Naina"], 5000, {"Sana": 2500}),
               ["Ritu"], ["Sana"]),
-        _trip("sakleshpur23", "Sakleshpur camping", "Sat 23 Jan", "Saturday 23 January, 6 AM", 8, 12, 4000, 11, "Saturday 30 January",
+        _trip("sakleshpur23", "Sakleshpur, next weekend", "Sat 23 Jan", "Saturday 23 January, 6 AM", 8, 12, 4000, 11, "Saturday 30 January",
               _solo(["Abhay", "Charu", "Faiz", "Girish", "Heena", "Jas", "Kriti", "Lalit", "Meenal"], 4000)),
     ]
     worlds = {w["trip"]["id"]: w for w in trips}
