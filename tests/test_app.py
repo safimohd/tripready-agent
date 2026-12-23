@@ -6,6 +6,10 @@ from streamlit.testing.v1 import AppTest
 from engine import agent, world as W
 
 
+def new():
+    return W.new_worlds()["sakleshpur16"]
+
+
 class Fake:
     """Plays back tool calls and records what the agent sent."""
     def __init__(self, turns):
@@ -21,7 +25,7 @@ class Fake:
 
 def go(turns, w=None, chat=(("traveller", "hi"),)):
     f = Fake(turns)
-    return agent.run({"client": f, "model": "x"}, w or W.new_world(), "Rohan", list(chat)), f
+    return agent.run({"client": f, "model": "x"}, w or new(), "Rohan", list(chat)), f
 
 
 def plan(*steps):
@@ -32,7 +36,7 @@ FULL = plan(("move_date", "Aman", {}), ("offer_seat", "Priya", {"seat_of": "Dev"
 
 
 def test_main_story_money():
-    w = W.new_world()
+    w = new()
     assert W.paid_count(w) == 11
     r, _ = go([[("find_booking", {"name": "rohan"}), ("get_trip", {})], [FULL]], w)
     assert r["type"] == "plan" and W.forecast(w, r["steps"]) == (9, 11)
@@ -45,14 +49,14 @@ def test_main_story_money():
 
 
 def test_replacement_chain_and_nobody_pays():
-    w = W.new_world()
+    w = new()
     steps, e = W.check_plan(w, FULL[1]["steps"]); assert not e
     W.apply_plan(w, steps)
     W.miss(w, 0)
     assert w["links"][-1]["person"] == "Neha" and w["links"][-1]["seat_of"] == "Dev"
     W.pay(w, 2)
     assert w["refunds"][0]["status"] == "started"
-    w = W.new_world(); w["waiting"] = []
+    w = new(); w["waiting"] = []
     W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0]); W.miss(w, 0)
     assert w["refunds"][0]["status"] == "none"
 
@@ -61,7 +65,7 @@ def test_bad_plans_go_back():
     for bad in [("refund", "Priya", {}), ("refund", "Karan", {}), ("ask_balance", "Isha", {}), ("offer_seat", "Neha", {}), ("offer_seat", "Isha", {}), ("wire_money", "Dev", {})]:
         r, f = go([[plan(bad)]] + [[plan(("move_date", "Aman", {}))]] * 2)
         assert r["steps"][0]["kind"] == "move_date" and "problems" in f.sent[1][-1]["content"], bad
-    w = W.new_world(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
+    w = new(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
     assert W.check_plan(w, [{"kind": "ask_balance", "person": "Karan"}])[1]
 
 
@@ -88,13 +92,13 @@ def test_reads_first_and_never_names_other_customers():
     assert m["language"] == "Telugu" and m["english"].startswith("Brother")
     look = ("find_booking", {"name": "Rohan"})
     f = Fake([[look], [("ask_traveller", {"question": "Evaru raavatledu: Isha, Aman, Dev leda Karan?"})], [("ask_traveller", {"question": "Evaru raavatledu: Isha, Aman leda Dev?"})]])
-    r = agent.run({"client": f, "model": "x"}, W.new_world(), "Rohan", [("traveller", "x")], m)
+    r = agent.run({"client": f, "model": "x"}, new(), "Rohan", [("traveller", "x")], m)
     assert "Karan" not in r["question"] and "two people can't come" in f.sent[0][1]["content"]
-    assert W.check_plan(W.new_world(), [{"kind": "offer_seat", "person": "A friend"}])[1]
+    assert W.check_plan(new(), [{"kind": "offer_seat", "person": "A friend"}])[1]
 
 
 def test_razorpay_trail_order_and_paise():
-    w = W.new_world(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
+    w = new(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
     assert [e["feature"] for e in w["razorpay"]] == ["Payment Links"] * 2      # nothing refunded yet
     W.pay(w, 0)
     link, refund = w["razorpay"][0], w["razorpay"][-1]
@@ -110,10 +114,27 @@ def click(at, label):
     return at
 
 
+def at_trip(at, id="sakleshpur16", tab="Messages"):
+    at.button(key=f"trip_{id}").click().run()
+    assert not at.exception, at.exception
+    return section(at, tab)
+
+
+def section(at, tab):
+    at.session_state.tab_next = tab
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+def trip(at, id="sakleshpur16"):
+    return at.session_state.worlds[id]
+
+
 def start():
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     assert not at.exception, at.exception
-    return click(at, "Meet the agent")
+    return at_trip(click(at, "Open the dashboard"))
 
 
 def test_screen_story():
@@ -126,14 +147,14 @@ def test_screen_changed_fee_is_learned():
     at = click(click(start(), "Let the agent handle it"), "Send reply")
     [x for x in at.number_input if "Refund" in x.label][0].set_value(3500).run()
     at = click(click(at, "Approve plan"), "Use it next time")
-    assert at.session_state.w["rules"]["fee"] == 500 and at.session_state.w["refunds"][0]["amount"] == 3500
+    assert trip(at)["rules"]["fee"] == 500 and trip(at)["refunds"][0]["amount"] == 3500
 
 
 def test_screen_drop_replacement_uses_policy():
     at = click(click(start(), "Let the agent handle it"), "Send reply")
     [c for c in at.checkbox if "Priya" in c.label][0].uncheck().run()
     at = click(at, "Approve plan")
-    assert at.session_state.w["refunds"][0] == {"seat_of": "Dev", "to": "Rohan", "amount": 0, "status": "none"}
+    assert trip(at)["refunds"][0] == {"seat_of": "Dev", "to": "Rohan", "amount": 0, "status": "none"}
 
 
 def opened(at, name):
@@ -144,15 +165,67 @@ def opened(at, name):
 
 def test_screen_reject_others_and_called_off():
     at = click(click(click(start(), "Let the agent handle it"), "Send reply"), "Reject")
-    assert not at.session_state.w["links"]
+    assert not trip(at)["links"]
     for n in ("Karan", "Leela"):
         at = click(click(opened(at, n), "Let the agent handle it"), "Approve plan")
     at = opened(at, "own")
     at.selectbox(key="own_sender").set_value("Joel").run()
     at.text_area[0].set_value("something new"); at = click(at, "Send to the agent")
     assert "Live AI is off" in at.error[0].value
-    at = click(click(click(opened(at, "Coorg"), "Let the agent handle it"), "Ask Tara"), "Approve all")
+
+
+def test_called_off_trip():
+    at = at_trip(click(start(), "← All trips"), "coorg16")
+    at = click(click(click(at, "Let the agent sort them"), "Ask Tara"), "Approve all")
     assert at.success[0].value.startswith("Approved. 5 refunds started through Razorpay and 15")
+    assert trip(at, "coorg16")["held"] == 60000 and len(trip(at, "coorg16")["razorpay"]) == 5
+    for tab in ("Overview", "Travellers", "Money"):
+        section(at, tab)
+    click(at, "← All trips")
+
+
+def test_cancel_a_running_trip():
+    at = click(click(click(start(), "Let the agent handle it"), "Send reply"), "Approve plan")
+    at = click(click(at, "Cancel trip"), "Yes, cancel the trip")
+    w = trip(at)
+    assert all(l["status"] == "cancelled" for l in w["links"]) and not w["refunds"]
+    assert [r[0] for r in w["off"]["replies"]].count("Dev") == 1 and "Aman" not in [r[0] for r in w["off"]["replies"]]
+    held = w["held"]
+    at = click(at, "Let the agent sort them")
+    at = click(click(at, [b.label for b in at.button if b.label.startswith("Ask ")][0]), "Approve all")
+    w = trip(at)
+    assert w["held"] == held - sum(r["amount"] for r in w["refunds"]) and w["held"] >= 0
+
+
+def test_moving_a_date_fills_the_other_trip():
+    ws = W.new_worlds(); w, other = ws["sakleshpur16"], ws["sakleshpur23"]
+    total = sum(x["held"] for x in ws.values())
+    W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0]); W.pay(w, 0); W.pay(w, 1)
+    assert W.paid_count(other) == 10 and "Aman" in other["people"]
+    assert sum(x["held"] for x in ws.values()) == total + 6000 - 3700
+
+
+def test_every_trip_and_section_opens():
+    at = start()
+    for id in ("sakleshpur16", "gokarna23", "sakleshpur23"):
+        at = click(at, "← All trips")
+        for tab in ("Overview", "Messages", "Travellers", "Money"):
+            at = at_trip(at, id, tab) if tab == "Overview" else section(at, tab)
+    for view in ("Your rules", "Activity", "The problem"):
+        at.session_state.view = view; at.run(); assert not at.exception, at.exception
+
+
+def test_same_request_different_time_left():
+    at = click(at_trip(click(start(), "← All trips"), "gokarna23"), "Let the agent handle it")
+    at = click(at, "Approve plan")
+    assert trip(at, "gokarna23")["links"][0]["deadline"] == "Monday 8 PM"
+
+
+def test_change_one_booking_directly():
+    at = section(start(), "Travellers")
+    at.selectbox[0].set_value("Zoya").run(); at = click(at, "Confirm")
+    w = trip(at)
+    assert w["links"][0]["person"] == "Neha" and w["refunds"][0]["status"] == "locked"
 
 
 def test_screen_plan_goes_stale():
@@ -161,4 +234,4 @@ def test_screen_plan_goes_stale():
     at = opened(at, "Rohan")
     assert "trip changed" in at.warning[0].value and [b for b in at.button if b.label == "Approve plan"][0].disabled
     at = click(click(at, "Plan again"), "Approve plan")
-    assert [l["person"] for l in at.session_state.w["links"]] == ["Karan", "Priya"]
+    assert [l["person"] for l in trip(at)["links"]] == ["Karan", "Priya"]

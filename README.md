@@ -2,6 +2,8 @@
 
 A working AI agent prototype for trip organisers. It keeps every seat paid and filled until the trip leaves.
 
+The organiser sees every trip on one dashboard. Each trip has its own summary, messages, travellers and money.
+
 A traveller sends a messy WhatsApp message. The agent reads it, looks up the booking, then asks one question or suggests a plan. The organiser approves, changes or rejects it.
 
 - `engine/agent.py`: the AI loop and its tools. None of the tools can move money.

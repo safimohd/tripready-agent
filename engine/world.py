@@ -1,27 +1,53 @@
 """Made-up trip data and the fixed rules. Every rupee is calculated here, never by the AI."""
 import copy
 
-PRICE = 4000
-TRIP = {"name": "Sakleshpur camping", "leaves": "Saturday 16 January, 6 AM", "days_left": 1, "seats": 12}
-NEXT_DATE = "Saturday 23 January"
+TODAY = 1799951400                      # Friday 15 January 2027, midnight IST. "Today" in the demo.
+at = lambda day, hour: TODAY + ((day - 15) * 24 + hour) * 3600
+TONIGHT = [("8 PM", at(15, 20)), ("9 PM", at(15, 21)), ("10 PM", at(15, 22))]
+MONDAY = [("Monday 8 PM", at(18, 20)), ("Tuesday 8 PM", at(19, 20)), ("Wednesday 8 PM", at(20, 20))]
 
-_SOLO = ["Leela", "Nikhil", "Anu", "Joel", "Reema", "Tarun", "Zoya"]
+
+def _solo(names, price, owes=None):
+    owes = owes or {}
+    return {n: {"payer": n, "paid": price - owes.get(n, 0), "owes": owes.get(n, 0), "status": "going"} for n in names}
 
 
-def new_world():
-    people = {n: {"payer": "Rohan", "paid": 4000, "owes": 0, "status": "going"} for n in ["Rohan", "Isha", "Aman", "Dev"]}
-    people["Karan"] = {"payer": "Karan", "paid": 2000, "owes": 2000, "status": "going"}
-    people.update({n: {"payer": n, "paid": 4000, "owes": 0, "status": "going"} for n in _SOLO})
+def _trip(id, name, date, leaves, days_left, seats, price, minimum, next_date, people, waiting=(), messages=(), deadlines=MONDAY, next_open=5):
     return {
-        "people": people,
-        "waiting": ["Neha", "Imran"],
-        "next_date_open_seats": 3,
-        "rules": {"minimum": 11, "fee": 300, "on": True},
+        "trip": {"id": id, "name": name, "date": date, "leaves": leaves, "days_left": days_left, "seats": seats, "price": price, "next_date": next_date},
+        "people": people, "waiting": list(waiting), "messages": list(messages), "deadlines": deadlines,
+        "rules": {"minimum": minimum, "fee": 300, "on": True},
+        "next_world": None, "next_open": next_open,
+        "held": sum(p["paid"] for p in people.values()),     # money the organiser holds for this trip
+        "off": None,      # set when the trip is called off
         "links": [],      # payment links that were sent
         "refunds": [],    # refunds, locked until their seat is refilled
         "razorpay": [],   # links, payments and refunds, in order
         "log": [],
     }
+
+
+def new_worlds():
+    """Four trips of one made-up organiser."""
+    people = {n: {"payer": "Rohan", "paid": 4000, "owes": 0, "status": "going"} for n in ["Rohan", "Isha", "Aman", "Dev"]}
+    people.update(_solo(["Karan"], 4000, {"Karan": 2000}))
+    people.update(_solo(["Leela", "Nikhil", "Anu", "Joel", "Reema", "Tarun", "Zoya"], 4000))
+    trips = [
+        _trip("sakleshpur16", "Sakleshpur camping", "Sat 16 Jan", "Saturday 16 January, 6 AM", 1, 12, 4000, 11, "Saturday 23 January",
+              people, ["Neha", "Imran"], ["Rohan", "Karan", "Leela"], TONIGHT),
+        _trip("coorg16", "Coorg trek", "Sat 16 Jan", "Saturday 16 January, 5 AM", 1, 20, 4000, 14, "Saturday 23 January",
+              _solo([n for n, _, _ in REPLIES], 4000), deadlines=TONIGHT),
+        _trip("gokarna23", "Gokarna beach trek", "Sat 23 Jan", "Saturday 23 January, 6 AM", 8, 15, 5000, 10, "Saturday 30 January",
+              _solo(["Sana", "Aditya", "Bhavna", "Cyrus", "Divya", "Gaurav", "Hina", "Ishan", "Jaya", "Kabir", "Lina", "Mohit", "Naina"], 5000, {"Sana": 2500}),
+              ["Ritu"], ["Sana"]),
+        _trip("sakleshpur23", "Sakleshpur camping", "Sat 23 Jan", "Saturday 23 January, 6 AM", 8, 12, 4000, 11, "Saturday 30 January",
+              _solo(["Abhay", "Charu", "Faiz", "Girish", "Heena", "Jas", "Kriti", "Lalit", "Meenal"], 4000)),
+    ]
+    worlds = {w["trip"]["id"]: w for w in trips}
+    worlds["sakleshpur16"]["next_world"] = worlds["sakleshpur23"]     # moving a date fills a seat there
+    coorg = worlds["coorg16"]
+    coorg["off"] = {"replies": REPLIES, "rows": None, "live": False, "done": False, "v": 0}
+    return worlds
 
 
 def paid_count(w):
@@ -34,7 +60,15 @@ def going_count(w):
 
 def open_seats(w):
     held = sum(l["status"] == "sent" and l["kind"] == "seat" for l in w["links"])
-    return TRIP["seats"] - going_count(w) - held
+    return w["trip"]["seats"] - going_count(w) - held
+
+
+def next_open_seats(w):
+    return open_seats(w["next_world"]) if w["next_world"] else w["next_open"]
+
+
+def owed(w):
+    return sum(p["owes"] for p in w["people"].values() if p["status"] == "going")
 
 
 def has_open_link(w, name):
@@ -53,24 +87,25 @@ def find_booking(w, name):
         return {"error": f"No booking found for {name}."}
     payer = w["people"][name]["payer"]
     group = {n: {"paid": p["paid"], "owes": p["owes"], "status": p["status"]} for n, p in w["people"].items() if p["payer"] == payer}
-    return {"paid_by": payer, "group": group, "trip": TRIP["name"]}
+    return {"paid_by": payer, "group": group, "trip": w["trip"]["name"]}
 
 
 def get_trip(w):
-    return {**TRIP, "price_per_seat": PRICE, "fully_paid_people": paid_count(w), "minimum_paid_people_needed": w["rules"]["minimum"],
+    t = w["trip"]
+    return {"name": t["name"], "leaves": t["leaves"], "days_left": t["days_left"], "seats": t["seats"], "price_per_seat": t["price"], "new_payment_links_close_at": w["deadlines"][0][0], "fully_paid_people": paid_count(w), "minimum_paid_people_needed": w["rules"]["minimum"],
             "open_seats_now": open_seats(w), "still_owes": {n: p["owes"] for n, p in w["people"].items() if p["owes"] and p["status"] == "going"},
             "payment_links_already_open": [l["person"] for l in w["links"] if l["status"] == "sent"]}
 
 
 def get_policy(w):
-    return {"refund_percent_now": policy_percent(TRIP["days_left"]),
+    return {"refund_percent_now": policy_percent(w["trip"]["days_left"]),
             "if_seat_is_refilled": f"Refund the price minus a Rs {w['rules']['fee']} change fee, only after the new person has paid.",
             "refund_goes_to": "Always the person who originally paid.",
             "exceptions": "Emergencies are decided by the organiser, never by the agent."}
 
 
 def check_next_date(w):
-    return {"date": NEXT_DATE, "open_seats": w["next_date_open_seats"], "extra_cost": 0}
+    return {"date": w["trip"]["next_date"], "open_seats": next_open_seats(w), "extra_cost": 0}
 
 
 def waiting_list(w):
@@ -130,8 +165,8 @@ def check_plan(w, steps):
         clean.append({"kind": kind, "person": person, "why": str(s.get("why") or "")[:240],
                       "seat_of": str(s.get("seat_of") or "").strip().title() or None})
     moves = [s for s in clean if s["kind"] == "move_date"]
-    if len(moves) > w["next_date_open_seats"]:
-        errors.append(f"Only {w['next_date_open_seats']} seats are open on {NEXT_DATE}.")
+    if len(moves) > next_open_seats(w):
+        errors.append(f"Only {next_open_seats(w)} seats are open on {w['trip']['next_date']}.")
     offers = [s for s in clean if s["kind"] == "offer_seat"]
     if len(offers) > open_seats(w) + len(leaving):
         errors.append("There are more seat offers than open seats.")
@@ -157,13 +192,13 @@ def price_steps(w, steps):
         p = w["people"].get(s["person"], {})
         s["amount"], s["pay_to"], s["wait_for"] = 0, None, None
         if s["kind"] == "offer_seat":
-            s["amount"] = PRICE
+            s["amount"] = w["trip"]["price"]
         elif s["kind"] == "ask_balance":
             s["amount"] = p["owes"]
         elif s["kind"] == "refund":
             s["pay_to"] = p["payer"]
             s["wait_for"] = linked.get(s["person"])
-            s["amount"] = -(max(0, p["paid"] - w["rules"]["fee"]) if s["wait_for"] else p["paid"] * policy_percent(TRIP["days_left"]) // 100)
+            s["amount"] = -(max(0, p["paid"] - w["rules"]["fee"]) if s["wait_for"] else p["paid"] * policy_percent(w["trip"]["days_left"]) // 100)
             if s.get("set_amount") is not None:      # the organiser typed a different refund
                 s["amount"] = -max(0, min(int(s["set_amount"]), p["paid"]))
     return steps
@@ -177,9 +212,6 @@ def forecast(w, steps):
 
 # ---------- What would go to Razorpay. Simulated: nothing is sent. ----------
 # Request shapes follow Razorpay's public API docs. Amounts are in paise.
-EVENING = 1800009000      # Friday 15 January 2027, 4 PM IST
-HOURS = {"7 PM": 3, "8 PM": 4, "9 PM": 5, "10 PM": 6}
-
 
 def razorpay(w, text, amount, feature, call=None, body=None):
     w["razorpay"].append({"text": text, "amount": amount, "feature": feature, "call": call, "body": body})
@@ -187,28 +219,37 @@ def razorpay(w, text, amount, feature, call=None, body=None):
 
 def send_link(w, kind, person, amount, seat_of, deadline):
     w["links"].append({"kind": kind, "person": person, "amount": amount, "status": "sent", "seat_of": seat_of, "deadline": deadline})
-    what = f"{TRIP['name']}: " + (f"{seat_of}'s seat" if seat_of else "seat" if kind == "seat" else "balance")
+    what = f"{w['trip']['name']}: " + (f"{seat_of}'s seat" if seat_of else "seat" if kind == "seat" else "balance")
     razorpay(w, f"Link sent to {person}, closes at {deadline}", amount, "Payment Links", "POST /v1/payment_links",
              {"amount": amount * 100, "currency": "INR", "description": what, "customer": {"name": person},
-              "expire_by": EVENING + HOURS[deadline] * 3600, "reference_id": f"trip16jan-{len(w['links'])}",
-              "notes": {"trip": TRIP["name"], "replaces": seat_of or "none"}})
+              "expire_by": dict(w["deadlines"])[deadline], "reference_id": f"{w['trip']['id']}-{len(w['links'])}",
+              "notes": {"trip": w["trip"]["name"], "replaces": seat_of or "none"}})
 
 
 def send_refund(w, r):
+    w["held"] -= r["amount"]
     razorpay(w, f"Refund to {r['to']} for {r['seat_of']}'s seat", -r["amount"], "Refunds", f"POST /v1/payments/pay_{r['to']}_demo/refund",
              {"amount": r["amount"] * 100, "speed": "normal", "receipt": f"seat-{r['seat_of'].lower()}",
-              "notes": {"trip": TRIP["name"], "seat": r["seat_of"]}})
+              "notes": {"trip": w["trip"]["name"], "seat": r["seat_of"]}})
 
 
 # ---------- Actions. Only called after the organiser approves. ----------
-def apply_plan(w, steps, deadline="8 PM"):
+def apply_plan(w, steps, deadline=None):
+    deadline = deadline or w["deadlines"][0][0]
     steps = price_steps(w, steps)
     for s in steps:
         n, k = s["person"], s["kind"]
         if k == "move_date":
             w["people"][n]["status"] = "moved"
-            w["next_date_open_seats"] -= 1
-            w["log"].append(f"{n} moved to {NEXT_DATE}.")
+            w["held"] -= w["people"][n]["paid"]
+            if w["next_world"]:
+                other = w["next_world"]
+                other["people"][n] = {**w["people"][n], "status": "going"}
+                other["held"] += w["people"][n]["paid"]
+                other["log"].append(f"{n} joined from {w['trip']['date']}, already paid.")
+            else:
+                w["next_open"] -= 1
+            w["log"].append(f"{n} moved to {w['trip']['next_date']}.")
         elif k == "refund":
             w["people"][n]["status"] = "left"
             st = "locked" if s["wait_for"] else "started" if s["amount"] else "none"
@@ -233,6 +274,7 @@ def pay(w, i):
     l["status"] = "paid"
     w["log"].append(f"{l['person']} paid Rs {l['amount']}.")
     razorpay(w, f"{l['person']} paid", l["amount"], "Payment received", "Webhook: payment_link.paid")
+    w["held"] += l["amount"]
     if l["kind"] == "balance":
         p = w["people"][l["person"]]
         p["paid"] += l["amount"]
@@ -244,6 +286,11 @@ def pay(w, i):
             r["status"] = "started"
             send_refund(w, r)
             w["log"].append(f"Refund of Rs {r['amount']} to {r['to']} started.")
+
+
+def later(w, deadline):
+    names = [d for d, _ in w["deadlines"]]
+    return names[min(names.index(deadline) + 1, len(names) - 1)]
 
 
 def miss(w, i):
@@ -258,7 +305,7 @@ def miss(w, i):
         w["people"][l["person"]]["status"] = "out"
     if w["waiting"]:
         n = w["waiting"].pop(0)
-        send_link(w, "seat", n, PRICE, l["seat_of"], "9 PM" if l["deadline"] in ("7 PM", "8 PM") else "10 PM")
+        send_link(w, "seat", n, w["trip"]["price"], l["seat_of"], later(w, l["deadline"]))
         w["log"].append(f"Seat offered to {n}, the next person waiting.")
         return
     for r in w["refunds"]:
@@ -279,3 +326,42 @@ REPLIES = [("Asha", "Next weekend works for me", "New date"), ("Bilal", "Koi baa
            ("Ravi", "Chalega, next weekend", "New date"), ("Simran", "Credit for a longer trek please", "Credit"),
            ("Tara", "Jo theek lage kar do", "Unclear"), ("Uday", "Haan next weekend", "New date")]
 CHOICES = ["New date", "Credit", "Refund", "Unclear"]
+
+SHORT_REPLIES = [("Next weekend works for me", "New date"), ("Refund please", "Refund"), ("Koi baat nahi, next date chalega", "New date"),
+                 ("Jo theek lage kar do", "Unclear"), ("Credit rakh lo, baad mein dekhte hain", "Credit"), ("Shift me to the next one", "New date"),
+                 ("Paisa wapas kar do please", "Refund"), ("Next date is fine", "New date")]
+
+
+def call_off(w):
+    """The organiser cancels the whole trip. Everyone still on it is asked what they want."""
+    for l in w["links"]:
+        if l["status"] == "sent":
+            l["status"] = "cancelled"
+            razorpay(w, f"{l['person']}'s link cancelled", 0, "Payment Links", "POST /v1/payment_links/{id}/cancel")
+    for r in [r for r in w["refunds"] if r["status"] == "locked"]:      # they paid too, so they also get to choose
+        w["people"][r["seat_of"]]["status"] = "going"
+        w["refunds"].remove(r)
+    names = [n for n, p in w["people"].items() if p["status"] == "going" and p["paid"]]
+    replies = []
+    for i, n in enumerate(names):
+        text, choice = SHORT_REPLIES[i % len(SHORT_REPLIES)]
+        if choice == "Unclear" and i >= len(SHORT_REPLIES):
+            text, choice = "Next weekend pakka", "New date"
+        replies.append((n, text, choice))
+    w["off"] = {"replies": replies, "rows": None, "live": False, "done": False, "v": 0}
+    w["log"].append(f"Organiser called off the trip. {len(names)} travellers were asked to choose.")
+
+
+def settle(w, rows):
+    """After approval: refund the people who chose a refund, keep the rest."""
+    new = {"New date": "moved", "Credit": "credit", "Refund": "left"}
+    for r in rows:
+        p = w["people"][r["Traveller"]]
+        p["status"] = new[r["Choice"]]
+        if r["Choice"] == "Refund":
+            refund = {"seat_of": r["Traveller"], "to": p["payer"], "amount": p["paid"], "status": "started"}
+            w["refunds"].append(refund)
+            send_refund(w, refund)
+    w["off"]["rows"], w["off"]["done"] = rows, True
+    c = {k: sum(r["Choice"] == k for r in rows) for k in new}
+    w["log"].append(f"Trip called off: {c['New date']} chose a new date, {c['Credit']} a credit, {c['Refund']} a refund.")
