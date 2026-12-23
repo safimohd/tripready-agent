@@ -175,6 +175,13 @@ def test_screen_reject_others_and_called_off():
     assert "Live AI is off" in at.error[0].value
 
 
+def test_demo_box_is_filled_and_empty_box_says_so():
+    at = at_trip(click(start(), "← All trips"), "sakleshpur23")
+    assert at.text_area[0].value.startswith("23 Jan ko nahi aa paunga")
+    at.text_area[0].set_value(""); at = click(at, "Send as Abhay")
+    assert "box is empty" in at.warning[0].value
+
+
 def test_called_off_trip():
     at = at_trip(click(start(), "← All trips"), "coorg16")
     at = click(click(at, "Demo: Tara replies"), "Approve all")

@@ -575,7 +575,7 @@ def conversation():
         waiting = not own and not case["chat"]
         bubbles = case["past"] + case["chat"] + ([("traveller", agent.SAMPLES[sender])] if waiting else [])
         st.html("".join(f"<div class='b {'t' if r == 'traveller' else 'a'}'><small>{esc(sender) if r == 'traveller' else 'TripReady'}</small>{esc(t)}</div>" for r, t in bubbles) or
-                "<span class='muted'>Send anything a traveller might write. There is no prepared answer for this one.</span>")
+                "<span class='muted'>Change this to anything a traveller might write. There is no prepared answer for it.</span>")
         if not w["rules"]["on"]:
             st.warning("The agent is paused. Turn it on in Your rules.")
         elif waiting:
@@ -584,13 +584,18 @@ def conversation():
         elif not case["result"] or case["result"]["type"] == "ask":
             asking = bool(case["result"])
             default = agent.SAMPLE_REPLY if asking and key == "Rohan" and not case["past"] else ""
+            if own and not case["past"] and not case["chat"]:      # real text, ready to send or change
+                when = "Kal" if w["trip"]["days_left"] == 1 else w["trip"]["date"].split(" ", 1)[1] + " ko"
+                default = f"{when} nahi aa paunga. Mera cousin Arjun meri jagah aa sakta hai?"
             count = len(case["past"]) + len(case["chat"])
             with st.expander(f"Demo: play {sender}'s part", expanded=asking or own, icon="🎭"):
                 st.caption(f"In real life, {sender} types this on WhatsApp and the agent picks it up.")
                 with st.form(f"f_{key}_{count}", border=False):
                     text = st.text_area(f"{sender}'s message", default, max_chars=600, height=100, key=f"t_{key}_{count}",
-                                        placeholder="Kal nahi aa paunga, mera cousin meri jagah aa sakta hai?")
+                                        placeholder=f"Type what {sender} would write")
                     go = st.form_submit_button(f"Send as {sender}")
+                if go and not text.strip():
+                    st.warning("The box is empty. Type a message first.")
                 if go and text.strip():
                     ask_agent(sender, case, ([] if case["done"] else case["chat"]) + [("traveller", text.strip())])
     with right:
