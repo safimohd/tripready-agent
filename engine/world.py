@@ -98,6 +98,9 @@ def check_plan(w, steps):
         if not person or not person.replace(" ", "").isalpha() or len(person) > 30:
             errors.append(f"{kind} needs one person's name.")
             continue
+        if set(person.lower().split()) & {"friend", "friends", "unknown", "someone", "anna", "bhai", "akka", "didi"}:
+            errors.append(f"{person} is not a real name. Ask for the name, or use the waiting list.")
+            continue
         if (kind, person) in seen:
             errors.append(f"{kind} for {person} appears twice.")
             continue

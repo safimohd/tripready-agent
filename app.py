@@ -88,7 +88,14 @@ def think(sender, chat):
     if can_go_live():
         count_run()
         try:
-            return agent.run(ai, w, sender, chat)
+            try:
+                meaning = agent.understand(ai, chat)
+            except Exception as e:
+                meaning = None
+                print("translation error:", type(e).__name__)
+            r = agent.run(ai, w, sender, chat, meaning)
+            r["meaning"] = meaning
+            return r
         except Exception as e:
             failed = True
             print("agent error:", type(e).__name__)
@@ -163,6 +170,7 @@ def show_plan(sender, case):
         st.subheader("The agent's plan")
         if not r["live"]:
             st.caption("From the saved example, not live AI.")
+        show_meaning(r)
         if r["understood"]:
             st.html("<b>What it understood</b><br>" + "<br>".join(esc(u) for u in r["understood"]))
         st.html("<b>What it suggests</b>")
@@ -218,6 +226,12 @@ def show_plan(sender, case):
         show_trace(r)
 
 
+def show_meaning(r):
+    m = r.get("meaning")
+    if m and m["language"].lower() != "english":
+        st.html(f"<b>The last message in English</b><br>{esc(m['english'])}")
+
+
 def show_trace(r):
     if r.get("trace"):
         with st.expander("What the agent checked"):
@@ -267,6 +281,7 @@ def friday():
             with st.container(border=True):
                 st.subheader("The agent needs one answer")
                 st.html("It couldn't tell something important from the message, so it asked instead of guessing. Reply on the left to continue.")
+                show_meaning(r)
                 show_trace(r)
         elif case.get("rejected"):
             st.info("You rejected this plan. No message, link or refund was sent.")

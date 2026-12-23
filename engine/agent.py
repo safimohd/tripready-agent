@@ -16,8 +16,10 @@ How to work:
    - A friend who wants to join wants a seat on THIS trip, in place of someone who is leaving. Never ask which date the friend wants.
    - A refund always goes back to the person who paid. Never ask whose name it should be in.
 3. If you can't tell WHO something applies to, or what they want, call ask_traveller with ONE short, friendly question. Ask only what blocks the plan.
-   Use simple words in the traveller's own language mix, with at most one question mark, and name the people they can choose from.
-   Example: "Kaun next weekend jayega, aur kiska refund karna hai: Asha, Bala ya Charu?"
+   Write in the same language and letters the traveller used, in simple words, with at most one question mark, and name the people they can choose from.
+   If the message says how many people can't come but not who, first ask who they are and whether each wants the next date or a refund.
+   If a friend wants to join but has no name yet, ask for the name only after you know who is leaving.
+   Example in Hindi: "Kaun next weekend jayega, aur kiska refund karna hai: Asha, Bala ya Charu?"
 4. Otherwise call propose_plan. The organiser will approve, change or reject it.
 
 What a good plan does:
@@ -26,6 +28,7 @@ What a good plan does:
 - If a traveller names a friend who wants to join, offer the seat to that friend before the waiting list.
 - Uses move_date when someone is happy with the next date.
 - Uses handover for emergencies, illness in the family, anger, disputes, or anything the other steps can't handle. Name the traveller and say why. You may still offer their seat to someone waiting.
+- Never offers a seat to "a friend". A seat offer needs that person's name.
 - Has only the steps that are needed. "why" is one plain sentence for the organiser.
 
 Never state a refund amount yourself: fixed rules calculate it. Never promise anything to a traveller.
@@ -57,8 +60,29 @@ LOOKUPS = {"find_booking": ("Looked up the booking", lambda w, a: W.find_booking
            "waiting_list": ("Checked who is waiting", lambda w, a: W.waiting_list(w))}
 
 
-def question_problem(q, trace):
+READ = """Translate a traveller's WhatsApp message to a trip organiser into plain English.
+It may be Hindi, Telugu, Tamil, Kannada, Malayalam, Marathi, Bengali or English, often typed in English letters and mixed.
+- Words such as anna, bhai, bhaiya, yaar, macha, akka, didi, boss and sir only address the organiser. They are not travellers.
+- Keep every number, name, date and request. If a friend has no name in the message, write "a friend (name not given)".
+- Don't add, guess or answer anything. If a part is unclear, write [unclear].
+First line: the language. After that: only the English translation."""
+
+
+def understand(ai, chat):
+    """Reads the newest message in plain English first. The organiser sees this too."""
+    text = [t for r, t in chat if r == "traveller"][-1]
+    r = ai["client"].chat.completions.create(model=ai["model"], messages=[{"role": "system", "content": READ}, {"role": "user", "content": text}])
+    language, _, english = (r.choices[0].message.content or "").strip().partition("\n")
+    language = language.split(":")[-1].strip()
+    return {"language": language[:40], "english": english.strip()[:900]} if english.strip() else None
+
+
+def question_problem(q, trace, w, sender):
     """Small models sometimes ask too much. These checks send a poor question back."""
+    group = set(W.find_booking(w, sender).get("group", {}))
+    others = [n for n in w["people"] if n not in group and re.search(rf"\b{n}\b", q, re.I)]
+    if others:
+        return f"{', '.join(others)} is not in {sender}'s booking. Never mention other customers. This booking has: {', '.join(group)}."
     if not any(label.startswith("Looked up the booking") for label, _ in trace):
         return "Look up the booking first, so you can name the people."
     if q.count("?") > 1 or len(q) > 170:
@@ -84,9 +108,11 @@ def missed_seats(w, steps):
             "unpaid_balances": owes, "people_waiting": waiting, "open_seats_after_plan": free}
 
 
-def run(ai, w, sender, chat):
+def run(ai, w, sender, chat, meaning=None):
     """chat = [(role, text)], role is 'traveller' or 'agent'. Returns a result dict."""
     talk = "\n".join(f"<traveller_message>{t}</traveller_message>" if r == "traveller" else f"You asked: {t}" for r, t in chat)
+    if meaning:
+        talk += f"\n\nThe last message in plain English (written in {meaning['language']}):\n<traveller_message>{meaning['english']}</traveller_message>"
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"New WhatsApp chat with {sender}:\n{talk}"}]
     trace, tokens, nudged, improved, bad_questions = [], 0, False, False, 0
     asked = sum(r == "agent" for r, _ in chat)
@@ -118,9 +144,9 @@ def run(ai, w, sender, chat):
             elif name == "ask_traveller" and str(a.get("question") or "").strip():
                 if asked >= 2:
                     out = {"error": "You already asked twice. Propose a plan, or use handover."}
-                elif bad_questions < 2 and question_problem(str(a["question"]), trace):
+                elif bad_questions < 2 and question_problem(str(a["question"]), trace, w, sender):
                     bad_questions += 1
-                    out = {"error": question_problem(str(a["question"]), trace)}
+                    out = {"error": question_problem(str(a["question"]), trace, w, sender)}
                 else:
                     return {"type": "ask", "question": str(a["question"])[:300], "trace": trace, "tokens": tokens, "live": True}
             elif name == "propose_plan":

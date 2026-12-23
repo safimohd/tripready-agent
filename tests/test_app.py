@@ -82,6 +82,17 @@ def test_poor_questions_and_weak_plans_go_back():
     assert len(r["steps"]) == 4 and "Karan" in f.sent[1][-1]["content"]
 
 
+def test_reads_first_and_never_names_other_customers():
+    f = Fake(["Language: Telugu\nBrother, two people can't come. A friend (name not given) wants to join."])
+    m = agent.understand({"client": f, "model": "x"}, [("traveller", "Anna, iddaru raanu antunnaru")])
+    assert m["language"] == "Telugu" and m["english"].startswith("Brother")
+    look = ("find_booking", {"name": "Rohan"})
+    f = Fake([[look], [("ask_traveller", {"question": "Evaru raavatledu: Isha, Aman, Dev leda Karan?"})], [("ask_traveller", {"question": "Evaru raavatledu: Isha, Aman leda Dev?"})]])
+    r = agent.run({"client": f, "model": "x"}, W.new_world(), "Rohan", [("traveller", "x")], m)
+    assert "Karan" not in r["question"] and "two people can't come" in f.sent[0][1]["content"]
+    assert W.check_plan(W.new_world(), [{"kind": "offer_seat", "person": "A friend"}])[1]
+
+
 def click(at, label):
     b = [x for x in at.button if x.label == label]
     assert b, (label, [x.label for x in at.button])
