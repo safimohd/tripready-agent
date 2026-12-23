@@ -1,4 +1,4 @@
-# Seatkeeper
+# Pakka
 
 A working prototype for trip organisers. It keeps every seat paid and filled until the trip leaves.
 
