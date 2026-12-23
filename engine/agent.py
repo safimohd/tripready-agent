@@ -162,6 +162,34 @@ def ask_who(w, sender, meaning, said, trace, tokens):
     return {"type": "ask", "question": q, "example_reply": reply, "trace": trace, "tokens": tokens, "live": True}
 
 
+def complete_plan(w, steps, said):
+    """Fixed rules finish the plan when people leave, so an important step never depends on the AI remembering it.
+    1. The friend the traveller named gets the seat that needs a refill. 2. Unpaid balances come before new people.
+    3. Someone from the waiting list is added only if the trip still needs them. Returns (steps, names taken out)."""
+    if not isinstance(steps, list) or not all(isinstance(s, dict) for s in steps) or any(s.get("kind") == "handover" for s in steps):
+        return steps, []
+    who = lambda s: str(s.get("person") or "").strip().title()
+    leaving = [s for s in steps if s.get("kind") in ("move_date", "refund")]
+    if not leaving:
+        return steps, []
+    named = lambda n: re.search(rf"\b{re.escape(n)}\b", said, re.I)
+    spare = [s for s in steps if s.get("kind") == "offer_seat" and who(s) in w["waiting"] and not named(who(s))]
+    plan = [s for s in steps if s not in spare]
+    friend = re.search(r"\b(?i:friend|cousin|dost|colleague)\b,?\s+([A-Z][a-z]+)\b", said)
+    refunds = [who(s) for s in leaving if s["kind"] == "refund"]
+    if friend and refunds and not any(s.get("kind") == "offer_seat" for s in plan):
+        n = friend.group(1)
+        if n not in w["people"] and not W.has_open_link(w, n):
+            plan.append({"kind": "offer_seat", "person": n, "seat_of": refunds[0], "why": "The traveller's friend is ready to join, so the seat can be refilled."})
+    short = lambda: W.forecast(w, plan)[1] < w["rules"]["minimum"]
+    for n, p in w["people"].items():
+        if short() and p["owes"] and p["status"] == "going" and not W.has_open_link(w, n) and not any(who(s) == n for s in plan):
+            plan.append({"kind": "ask_balance", "person": n, "why": "Without this balance, the trip stays below its minimum."})
+    while spare and short():
+        plan.append(spare.pop(0))
+    return plan, [who(s) for s in spare]
+
+
 def missed_seats(w, steps):
     """If people leave and the plan can't get back to the minimum, point to what is still possible."""
     if not any(s["kind"] in ("move_date", "refund") for s in steps):
@@ -238,7 +266,8 @@ def run(ai, w, sender, chat, meaning=None):
                 out = {"error": f"{sender} never named {', '.join(guess[0])}. Don't guess who is leaving. Use ask_traveller to ask who moves and who needs a refund. "
                                 f"Propose this again only if the message clearly means them, such as \"I can't come\" from {sender} or \"none of us can come\"."}
             elif name == "propose_plan":
-                steps, errors = W.check_plan(w, a.get("steps"))
+                full, removed = complete_plan(w, a.get("steps"), said)
+                steps, errors = W.check_plan(w, full)
                 for x in steps:
                     x["why"] = plain(x["why"], 240)
                 short = None if errors or improved else missed_seats(w, steps)
@@ -247,6 +276,8 @@ def run(ai, w, sender, chat, meaning=None):
                     trace.append(("Trip would stay below its minimum, so the plan went back", short))
                     out = short
                 elif not errors:
+                    if any(re.search(rf"\b{re.escape(n)}\b", f"{a.get('reason')} {a.get('unsure')}", re.I) for n in removed):      # don't explain a step that is gone
+                        a["reason"], a["unsure"] = "People leaving would take the trip below its minimum. Refilling the seat and collecting the unpaid balance protects it.", "Whether everyone pays before the deadline."
                     und = a.get("understood") if isinstance(a.get("understood"), list) else []
                     trace.append(("Plan passed the fixed-rule check", {"steps": len(steps)}))
                     return {"type": "plan", "steps": steps, "understood": [plain(x, 200) for x in und][:6], "reason": plain(a.get("reason"), 500),

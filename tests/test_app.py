@@ -1,4 +1,7 @@
 import json
+
+import pytest
+import streamlit as st
 from types import SimpleNamespace as N
 
 from streamlit.testing.v1 import AppTest
@@ -106,8 +109,8 @@ def test_poor_questions_and_weak_plans_go_back():
     look, good = ("find_booking", {"name": "Rohan"}), "Kaun next weekend jayega, aur kiska refund: Isha, Aman ya Dev?"
     r, f = go([[("ask_traveller", {"question": good})], [look], [("ask_traveller", {"question": "Who moves? Refund in whose name? Is Priya coming on 23 Jan?"})], [("ask_traveller", {"question": good})]])
     assert r["question"] == good and "more than one" in f.sent[3][-1]["content"]
-    r, f = go([[plan(("move_date", "Aman", {}), ("refund", "Dev", {}), ("offer_seat", "Priya", {"seat_of": "Dev"}))], [FULL]])
-    assert len(r["steps"]) == 4 and "Karan" in f.sent[1][-1]["content"]
+    r, f = go([[plan(("move_date", "Aman", {}), ("refund", "Dev", {}))], [FULL]])      # even with Karan's balance added, one seat short
+    assert len(r["steps"]) == 4 and "Neha" in f.sent[1][-1]["content"]
 
 
 def test_reads_first_and_never_names_other_customers():
@@ -158,6 +161,48 @@ def test_question_wording_is_always_clean():
         f = Fake([[look], [bad]])
         q = agent.run({"client": f, "model": "x"}, new(), "Rohan", [("traveller", "x")], {"language": lang, "english": text})["question"]
         assert q.startswith(want), q
+
+
+M, D, P, K, N1 = ({"kind": "move_date", "person": "Aman", "why": "y"}, {"kind": "refund", "person": "Dev", "why": "y"}, {"kind": "offer_seat", "person": "Priya", "seat_of": "Dev", "why": "y"},
+                  {"kind": "ask_balance", "person": "Karan", "why": "y"}, {"kind": "offer_seat", "person": "Neha", "why": "y"})
+SLOPPY = {"no Karan": [M, D, P], "Neha instead of Karan": [M, P, N1, D], "everything": [K, D, N1, M, P], "no Priya": [M, D, K], "only leaving": [D, M], "Neha takes Dev's seat": [M, D, {**N1, "seat_of": "Dev"}]}
+
+
+@pytest.mark.parametrize("name", SLOPPY)
+def test_live_story_ends_at_11_whatever_the_ai_forgets(name, monkeypatch):
+    """The whole screen flow with a careless AI: bad Hindi, guesses and missing steps."""
+    class Careless:
+        def __init__(self):
+            self.chat = N(completions=N(create=self.create))
+
+        def create(self, model, messages, tools=None):
+            say = lambda n=None, a=None, text=None: N(choices=[N(message=N(content=text, tool_calls=[N(id="1", function=N(name=n, arguments=json.dumps(a)))] if n else None))], usage=N(total_tokens=1))
+            user = messages[1]["content"]
+            if not tools:
+                return say(text="Hindi\n" + ("Aman next weekend, refund for Dev" if "Aman" in user else "Brother, 2 people can't come. One can go next weekend, refund the other. My friend Priya wants to join."))
+            sender = user.split("chat with ")[1].split(":")[0]
+            out = lambda steps: say("propose_plan", {"understood": ["x"], "steps": steps, "reason": "Neha helps.", "unsure": "u"})
+            if sender != "Rohan":
+                return out([K] if sender == "Karan" else [{"kind": "handover", "person": "Leela", "why": "y"}])
+            if len(messages) == 2:
+                return say("find_booking", {"name": "Rohan"})
+            if "You asked" not in user:
+                return say("ask_traveller", {"question": "Batao kaun ka seat jayega: Isha, Aman ya Dev?"})
+            return out(SLOPPY[name])
+    monkeypatch.setattr("engine.ai.find_model", lambda s: ({"provider": "x", "model": "fake", "client": Careless()}, []))
+    st.cache_resource.clear()
+    try:
+        at = start()
+        assert "Kaun next weekend jayega" in " ".join(h.proto.body for h in at.get("html"))
+        at = click(at, "Send as Rohan")
+        plan = at.session_state.cases["sakleshpur16/Rohan"]["result"]
+        assert {(s["kind"], s["person"]) for s in plan["steps"]} == {("move_date", "Aman"), ("refund", "Dev"), ("offer_seat", "Priya"), ("ask_balance", "Karan")}
+        assert "Neha" not in plan["reason"] or name in ("no Karan", "no Priya", "only leaving")
+        at = click(click(click(at, "Approve plan"), "Open Priya's link"), "Pay ₹4,000")
+        at = click(click(at, "Open Karan's link"), "Pay ₹2,000")
+        assert W.paid_count(trip(at)) == 11 and at.success[0].value.startswith("The trip can run. 11 people")
+    finally:
+        st.cache_resource.clear()
 
 
 def test_razorpay_trail_order_and_paise():
