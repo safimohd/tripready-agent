@@ -301,17 +301,22 @@ def miss(w, i):
     l["status"] = "missed"
     w["log"].append(f"{l['person']} didn't pay in time.")
     razorpay(w, f"{l['person']}'s link closed unpaid", 0, "Payment Links", "Webhook: payment_link.expired")
-    if l["kind"] == "balance":
-        w["people"][l["person"]]["status"] = "out"
+    if l["kind"] == "balance":            # the seat is released, but the part already paid is still theirs to settle
+        p = w["people"][l["person"]]
+        p["status"], l["seat_of"] = "out", l["person"]
+        w["refunds"].append({"seat_of": l["person"], "to": p["payer"], "amount": max(0, p["paid"] - w["rules"]["fee"]), "status": "locked"})
     if w["waiting"]:
         n = w["waiting"].pop(0)
         send_link(w, "seat", n, w["trip"]["price"], l["seat_of"], later(w, l["deadline"]))
         w["log"].append(f"Seat offered to {n}, the next person waiting.")
         return
-    for r in w["refunds"]:
+    for r in w["refunds"]:                # nobody took the seat, so the written policy applies
         if l["seat_of"] and r["seat_of"] == l["seat_of"] and r["status"] == "locked":
-            r["status"], r["amount"] = "none", 0
-            w["log"].append(f"Nobody took {r['seat_of']}'s seat, so the policy gives no refund. A person should message {r['to']}.")
+            r["amount"] = w["people"][r["seat_of"]]["paid"] * policy_percent(w["trip"]["days_left"]) // 100
+            r["status"] = "started" if r["amount"] else "none"
+            if r["amount"]:
+                send_refund(w, r)
+            w["log"].append(f"Nobody took {r['seat_of']}'s seat, so the policy gives " + (f"Rs {r['amount']} back." if r["amount"] else f"no refund. A person should message {r['to']}."))
 
 
 # ---------- The called-off trip ----------

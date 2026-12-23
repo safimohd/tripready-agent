@@ -61,6 +61,20 @@ def test_replacement_chain_and_nobody_pays():
     assert w["refunds"][0]["status"] == "none"
 
 
+def test_missed_balance_is_settled():
+    w = new()
+    W.apply_plan(w, W.check_plan(w, [{"kind": "ask_balance", "person": "Karan", "why": ""}])[0])
+    W.miss(w, 0)
+    assert w["refunds"] == [{"seat_of": "Karan", "to": "Karan", "amount": 1700, "status": "locked"}]
+    assert w["links"][-1]["person"] == "Neha" and w["links"][-1]["seat_of"] == "Karan"
+    W.pay(w, 1)
+    assert w["refunds"][0]["status"] == "started" and w["held"] == new()["held"] + 4000 - 1700
+    g = W.new_worlds()["gokarna23"]; g["waiting"] = []      # 8 days left and nobody waiting: the 50% policy applies
+    W.apply_plan(g, W.check_plan(g, [{"kind": "ask_balance", "person": "Sana", "why": ""}])[0], "Monday 8 PM")
+    W.miss(g, 0)
+    assert g["refunds"][0]["amount"] == 1250 and g["refunds"][0]["status"] == "started"
+
+
 def test_bad_plans_go_back():
     for bad in [("refund", "Priya", {}), ("refund", "Karan", {}), ("ask_balance", "Isha", {}), ("offer_seat", "Neha", {}), ("offer_seat", "Isha", {}), ("wire_money", "Dev", {})]:
         r, f = go([[plan(bad)]] + [[plan(("move_date", "Aman", {}))]] * 2)

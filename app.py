@@ -239,7 +239,7 @@ def show_plan(sender, case, key):
         if any(s["kind"] != "handover" for s in kept):
             need = w["rules"]["minimum"]
             if any(s["kind"] in ("offer_seat", "ask_balance") for s in kept) and w["waiting"]:
-                st.caption("If someone misses the deadline, their seat is offered to the next person waiting.")
+                st.caption("If someone misses the deadline, their seat is offered to the next person waiting. Money already paid goes back, minus the change fee, once the seat is filled.")
             st.html(f"<b>Paid people:</b> {W.paid_count(w)} now, {low} if nobody new pays, {high} if everyone does. You need {need}.")
         st.html(f"<b>Why</b><br>{esc(r['reason'])}" + (f"<br><br><b>Least sure about</b><br>{esc(r['unsure'])}" if r["unsure"] else ""))
         # Another approved plan may have changed the trip since this one was made. Then the agent plans again by itself.
