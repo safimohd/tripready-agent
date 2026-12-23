@@ -3,9 +3,9 @@ import json
 import os
 import urllib.request
 
-PROVIDERS = [("OpenAI", "OPENAI_API_KEY", "https://api.openai.com/v1", ["gpt-4.1-mini", "gpt-4o-mini"]),
+PROVIDERS = [("OpenAI", "OPENAI_API_KEY", "https://api.openai.com/v1", ["gpt-5.4-nano", "gpt-4.1-mini", "gpt-4o-mini"]),
              ("Together", "TOGETHER_API_KEY", "https://api.together.xyz/v1", ["openai/gpt-oss-120b", "meta-llama/Llama-3.3-70B-Instruct-Turbo"])]
-PREFER = ["gpt-4.1-mini", "gpt-5-mini", "gpt-4o-mini", "gpt-oss-120b", "glm-5", "qwen3.8-flash", "llama-3.3-70b", "deepseek-v4", "mini", "nano"]
+PREFER = ["gpt-5.4-nano", "gpt-4.1-mini", "gpt-5-mini", "gpt-4o-mini", "gpt-oss-120b", "glm-5", "qwen3.8-flash", "llama-3.3-70b", "deepseek-v4", "mini", "nano"]
 SKIP = ["embed", "whisper", "tts", "dall-e", "image", "audio", "realtime", "moderation", "transcribe", "search", "guard", "rerank", "codex", "deep-research"]
 PING = [{"type": "function", "function": {"name": "ready", "description": "Say you are ready.", "parameters": {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}}}]
 
