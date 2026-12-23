@@ -121,7 +121,8 @@ def at_trip(at, id="sakleshpur16", tab="Messages"):
 
 
 def section(at, tab):
-    at.session_state.tab_next = tab
+    at.session_state.section = tab
+    at.session_state.section_key = at.session_state.section_key + 1
     at.run()
     assert not at.exception, at.exception
     return at
@@ -138,20 +139,20 @@ def start():
 
 
 def test_screen_story():
-    at = click(start(), "Let the agent handle it"); at = click(at, "Send reply"); at = click(at, "Approve plan")
+    at = click(start(), "Send as Rohan"); at = click(at, "Approve plan")
     at = click(click(at, "Open Priya's link"), "Pay ₹4,000"); at = click(click(at, "Open Karan's link"), "Pay ₹2,000")
     assert "The trip can run. 11 people have paid. ₹6,000 came in and ₹3,700 is going back." == at.success[0].value
 
 
 def test_screen_changed_fee_is_learned():
-    at = click(click(start(), "Let the agent handle it"), "Send reply")
+    at = click(start(), "Send as Rohan")
     [x for x in at.number_input if "Refund" in x.label][0].set_value(3500).run()
     at = click(click(at, "Approve plan"), "Use it next time")
     assert trip(at)["rules"]["fee"] == 500 and trip(at)["refunds"][0]["amount"] == 3500
 
 
 def test_screen_drop_replacement_uses_policy():
-    at = click(click(start(), "Let the agent handle it"), "Send reply")
+    at = click(start(), "Send as Rohan")
     [c for c in at.checkbox if "Priya" in c.label][0].uncheck().run()
     at = click(at, "Approve plan")
     assert trip(at)["refunds"][0] == {"seat_of": "Dev", "to": "Rohan", "amount": 0, "status": "none"}
@@ -164,19 +165,19 @@ def opened(at, name):
 
 
 def test_screen_reject_others_and_called_off():
-    at = click(click(click(start(), "Let the agent handle it"), "Send reply"), "Reject")
+    at = click(click(start(), "Send as Rohan"), "Reject")
     assert not trip(at)["links"]
     for n in ("Karan", "Leela"):
-        at = click(click(opened(at, n), "Let the agent handle it"), "Approve plan")
+        at = click(opened(at, n), "Approve plan")
     at = opened(at, "own")
     at.selectbox(key="own_sender").set_value("Joel").run()
-    at.text_area[0].set_value("something new"); at = click(at, "Send to the agent")
+    at.text_area[0].set_value("something new"); at = click(at, "Send as Joel")
     assert "Live AI is off" in at.error[0].value
 
 
 def test_called_off_trip():
     at = at_trip(click(start(), "← All trips"), "coorg16")
-    at = click(click(click(at, "Let the agent sort them"), "Ask Tara"), "Approve all")
+    at = click(click(at, "Demo: Tara replies"), "Approve all")
     assert at.success[0].value.startswith("Approved. 5 refunds started through Razorpay and 15")
     assert trip(at, "coorg16")["held"] == 60000 and len(trip(at, "coorg16")["razorpay"]) == 5
     for tab in ("Overview", "Travellers", "Money"):
@@ -185,14 +186,13 @@ def test_called_off_trip():
 
 
 def test_cancel_a_running_trip():
-    at = click(click(click(start(), "Let the agent handle it"), "Send reply"), "Approve plan")
+    at = click(click(start(), "Send as Rohan"), "Approve plan")
     at = click(click(at, "Cancel trip"), "Yes, cancel the trip")
     w = trip(at)
     assert all(l["status"] == "cancelled" for l in w["links"]) and not w["refunds"]
     assert [r[0] for r in w["off"]["replies"]].count("Dev") == 1 and "Aman" not in [r[0] for r in w["off"]["replies"]]
     held = w["held"]
-    at = click(at, "Let the agent sort them")
-    at = click(click(at, [b.label for b in at.button if b.label.startswith("Ask ")][0]), "Approve all")
+    at = click(click(at, [b.label for b in at.button if b.label.startswith("Demo: ")][0]), "Approve all")
     w = trip(at)
     assert w["held"] == held - sum(r["amount"] for r in w["refunds"]) and w["held"] >= 0
 
@@ -216,7 +216,7 @@ def test_every_trip_and_section_opens():
 
 
 def test_same_request_different_time_left():
-    at = click(at_trip(click(start(), "← All trips"), "gokarna23"), "Let the agent handle it")
+    at = at_trip(click(start(), "← All trips"), "gokarna23")
     at = click(at, "Approve plan")
     assert trip(at, "gokarna23")["links"][0]["deadline"] == "Monday 8 PM"
 
@@ -229,9 +229,8 @@ def test_change_one_booking_directly():
 
 
 def test_screen_plan_goes_stale():
-    at = click(click(start(), "Let the agent handle it"), "Send reply")          # Rohan's plan also asks Karan to pay
-    at = click(click(opened(at, "Karan"), "Let the agent handle it"), "Approve plan")
+    at = click(start(), "Send as Rohan")          # Rohan's plan also asks Karan to pay
+    at = click(opened(at, "Karan"), "Approve plan")
     at = opened(at, "Rohan")
-    assert "trip changed" in at.warning[0].value and [b for b in at.button if b.label == "Approve plan"][0].disabled
-    at = click(click(at, "Plan again"), "Approve plan")
+    at = click(at, "Approve plan")          # planned again without a click
     assert [l["person"] for l in trip(at)["links"]] == ["Karan", "Priya"]
