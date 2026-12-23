@@ -59,19 +59,27 @@ def test_replacement_chain_and_nobody_pays():
 
 def test_bad_plans_go_back():
     for bad in [("refund", "Priya", {}), ("refund", "Karan", {}), ("ask_balance", "Isha", {}), ("offer_seat", "Neha", {}), ("offer_seat", "Isha", {}), ("wire_money", "Dev", {})]:
-        r, f = go([[plan(bad)], [plan(("move_date", "Aman", {}))]])
+        r, f = go([[plan(bad)]] + [[plan(("move_date", "Aman", {}))]] * 2)
         assert r["steps"][0]["kind"] == "move_date" and "problems" in f.sent[1][-1]["content"], bad
     w = W.new_world(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
     assert W.check_plan(w, [{"kind": "ask_balance", "person": "Karan"}])[1]
 
 
 def test_agent_cannot_set_amount_or_loop():
-    r, _ = go([[plan(("refund", "Dev", {"amount": 16000, "set_amount": 4000, "pay_to": "Stranger"}))]])
+    r, _ = go([[plan(("refund", "Dev", {"amount": 16000, "set_amount": 4000, "pay_to": "Stranger"}))]] * 2)
     assert r["steps"][0]["amount"] == 0 and r["steps"][0]["pay_to"] == "Rohan"
     r, _ = go(["text", "text"]); assert r["steps"][0]["kind"] == "handover"
     r, _ = go([[("propose_plan", "{bad")]] * 9); assert r["steps"][0]["kind"] == "handover"
     asked = [("traveller", "a"), ("agent", "q"), ("traveller", "b"), ("agent", "q"), ("traveller", "c")]
     r, _ = go([[("ask_traveller", {"question": "again?"})], [FULL]], chat=asked); assert r["type"] == "plan"
+
+
+def test_poor_questions_and_weak_plans_go_back():
+    look, good = ("find_booking", {"name": "Rohan"}), "Kaun next weekend jayega, aur kiska refund: Isha, Aman ya Dev?"
+    r, f = go([[("ask_traveller", {"question": good})], [look], [("ask_traveller", {"question": "Who moves? Refund in whose name? Is Priya coming on 23 Jan?"})], [("ask_traveller", {"question": good})]])
+    assert r["question"] == good and "more than one" in f.sent[3][-1]["content"]
+    r, f = go([[plan(("move_date", "Aman", {}), ("refund", "Dev", {}), ("offer_seat", "Priya", {"seat_of": "Dev"}))], [FULL]])
+    assert len(r["steps"]) == 4 and "Karan" in f.sent[1][-1]["content"]
 
 
 def click(at, label):

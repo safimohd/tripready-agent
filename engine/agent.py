@@ -11,8 +11,14 @@ Messages may mix Hindi and English. Work out what each person in the booking wan
 
 How to work:
 1. Look things up with the tools first. Never guess names, amounts, seats or policy.
-2. If you can't tell WHO something applies to, or what they want, call ask_traveller with ONE short, friendly question. Ask only what blocks the plan.
-3. Otherwise call propose_plan. The organiser will approve, change or reject it.
+2. Use these facts without asking about them:
+   - Every message is about THIS trip, which leaves on """ + W.TRIP["leaves"] + """. "Next weekend" means """ + W.NEXT_DATE + """.
+   - A friend who wants to join wants a seat on THIS trip, in place of someone who is leaving. Never ask which date the friend wants.
+   - A refund always goes back to the person who paid. Never ask whose name it should be in.
+3. If you can't tell WHO something applies to, or what they want, call ask_traveller with ONE short, friendly question. Ask only what blocks the plan.
+   Use simple words in the traveller's own language mix, with at most one question mark, and name the people they can choose from.
+   Example: "Kaun next weekend jayega, aur kiska refund karna hai: Asha, Bala ya Charu?"
+4. Otherwise call propose_plan. The organiser will approve, change or reject it.
 
 What a good plan does:
 - Keeps the trip at or above its minimum number of fully paid people. If people leaving would drop it below, look for ways to recover it, including unpaid balances (ask_balance) and a replacement traveller (offer_seat).
@@ -51,11 +57,38 @@ LOOKUPS = {"find_booking": ("Looked up the booking", lambda w, a: W.find_booking
            "waiting_list": ("Checked who is waiting", lambda w, a: W.waiting_list(w))}
 
 
+def question_problem(q, trace):
+    """Small models sometimes ask too much. These checks send a poor question back."""
+    if not any(label.startswith("Looked up the booking") for label, _ in trace):
+        return "Look up the booking first, so you can name the people."
+    if q.count("?") > 1 or len(q) > 170:
+        return "That is more than one question. Ask only who or what is unclear, in one short sentence."
+    return None
+
+
+def missed_seats(w, steps):
+    """If people leave and the plan can't get back to the minimum, point to what is still possible."""
+    if not any(s["kind"] in ("move_date", "refund") for s in steps):
+        return None
+    _, high = W.forecast(w, steps)
+    if high >= w["rules"]["minimum"]:
+        return None
+    planned = {s["person"] for s in steps}
+    owes = [n for n, p in w["people"].items() if p["owes"] and p["status"] == "going" and n not in planned and not W.has_open_link(w, n)]
+    leaving = sum(s["kind"] in ("move_date", "refund") for s in steps)
+    free = W.open_seats(w) + leaving - sum(s["kind"] == "offer_seat" for s in steps)
+    waiting = [n for n in w["waiting"] if n not in planned] if free > 0 else []
+    if not owes and not waiting:
+        return None
+    return {"error": f"With this plan only {high} people will have paid, and {w['rules']['minimum']} are needed. Improve it, or propose it again if there is a good reason.",
+            "unpaid_balances": owes, "people_waiting": waiting, "open_seats_after_plan": free}
+
+
 def run(ai, w, sender, chat):
     """chat = [(role, text)], role is 'traveller' or 'agent'. Returns a result dict."""
     talk = "\n".join(f"<traveller_message>{t}</traveller_message>" if r == "traveller" else f"You asked: {t}" for r, t in chat)
     msgs = [{"role": "system", "content": SYSTEM}, {"role": "user", "content": f"New WhatsApp chat with {sender}:\n{talk}"}]
-    trace, tokens, nudged = [], 0, False
+    trace, tokens, nudged, improved, bad_questions = [], 0, False, False, 0
     asked = sum(r == "agent" for r, _ in chat)
     for _ in range(MAX_TURNS):
         r = ai["client"].chat.completions.create(model=ai["model"], messages=msgs, tools=TOOLS)
@@ -85,17 +118,26 @@ def run(ai, w, sender, chat):
             elif name == "ask_traveller" and str(a.get("question") or "").strip():
                 if asked >= 2:
                     out = {"error": "You already asked twice. Propose a plan, or use handover."}
+                elif bad_questions < 2 and question_problem(str(a["question"]), trace):
+                    bad_questions += 1
+                    out = {"error": question_problem(str(a["question"]), trace)}
                 else:
                     return {"type": "ask", "question": str(a["question"])[:300], "trace": trace, "tokens": tokens, "live": True}
             elif name == "propose_plan":
                 steps, errors = W.check_plan(w, a.get("steps"))
-                if not errors:
+                short = None if errors or improved else missed_seats(w, steps)
+                if short:
+                    improved = True
+                    trace.append(("Trip would stay below its minimum, so the plan went back", short))
+                    out = short
+                elif not errors:
                     und = a.get("understood") if isinstance(a.get("understood"), list) else []
                     trace.append(("Plan passed the fixed-rule check", {"steps": len(steps)}))
                     return {"type": "plan", "steps": steps, "understood": [str(x)[:200] for x in und][:6], "reason": str(a.get("reason") or "")[:500],
                             "unsure": str(a.get("unsure") or "")[:300], "trace": trace, "tokens": tokens, "live": True}
-                trace.append(("Fixed rules sent the plan back", {"problems": errors}))
-                out = {"error": "Fix these problems and propose again.", "problems": errors}
+                else:
+                    trace.append(("Fixed rules sent the plan back", {"problems": errors}))
+                    out = {"error": "Fix these problems and propose again.", "problems": errors}
             else:
                 out = {"error": "Unknown tool or missing argument."}
             msgs.append({"role": "tool", "tool_call_id": c.id, "content": json.dumps(out)})
