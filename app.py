@@ -133,7 +133,7 @@ def step_text(s):
         return f"Ask {n} for the balance", f"{a} payment link"
     if k == "refund":
         if s["wait_for"]:
-            return f"Refund {s['pay_to']} for {n}'s seat", f"{a}, only after {s['wait_for']} pays"
+            return f"Refund {n}" if s["pay_to"] == n else f"Refund {s['pay_to']} for {n}'s seat", f"{a}, only after {s['wait_for']} pays"
         return f"Take {n} off the trip", f"{a} refund to {s['pay_to']}" if s["amount"] else "No refund under your policy"
     return f"You reply to {n}", "The agent stops here"
 
@@ -196,7 +196,6 @@ def show_plan(sender, case):
         if not kept:
             st.html("<span class='muted'>No steps selected.</span>")
         low, high = W.forecast(w, kept)
-        st.html(rows or "<span class='muted'>No steps selected.</span>")
         if any(s["kind"] != "handover" for s in kept):
             need = w["rules"]["minimum"]
             st.html(f"<b>Paid people:</b> {W.paid_count(w)} now, {low} if nobody new pays, {high} if everyone does. You need {need}.")
