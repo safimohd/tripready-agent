@@ -1,6 +1,6 @@
-# Pakka
+# TripReady Agent
 
-A working prototype for trip organisers. It keeps every seat paid and filled until the trip leaves.
+A working AI agent prototype for trip organisers. It keeps every seat paid and filled until the trip leaves.
 
 A traveller sends a messy WhatsApp message. The agent reads it, looks up the booking, then asks one question or suggests a plan. The organiser approves, changes or rejects it.
 

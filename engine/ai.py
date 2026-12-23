@@ -21,7 +21,7 @@ def _key(name, secrets):
 
 def _models(key, base, fallback):
     try:
-        req = urllib.request.Request(base + "/models", headers={"Authorization": f"Bearer {key}", "User-Agent": "pakka"})
+        req = urllib.request.Request(base + "/models", headers={"Authorization": f"Bearer {key}", "User-Agent": "tripready"})
         with urllib.request.urlopen(req, timeout=15) as r:
             body = json.loads(r.read().decode())
         items = body.get("data", []) if isinstance(body, dict) else body

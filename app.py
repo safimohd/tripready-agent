@@ -1,4 +1,4 @@
-"""Pakka: keeps every seat paid and filled until the trip leaves."""
+"""TripReady Agent: keeps every seat paid and filled until the trip leaves."""
 import html
 
 import streamlit as st
@@ -6,7 +6,7 @@ import streamlit as st
 from engine import agent, world as W
 from engine.ai import find_model
 
-st.set_page_config(page_title="Pakka", page_icon="🏕️", layout="wide")
+st.set_page_config(page_title="TripReady Agent", page_icon="🏕️", layout="wide")
 
 LIVE_RUNS_PER_VISITOR = 25
 LIVE_RUNS_TOTAL = 400      # protects the AI key if the link travels
@@ -102,7 +102,7 @@ def think(sender, chat):
 
 # ---------- Header ----------
 mode = f"Live AI: <b>{esc(ai['model'])}</b>" if can_go_live() else "<b>Saved example</b>, live AI is off"
-st.html(f"<div class='top'><div><h1>Pakka</h1><p>Keeps every seat paid and filled until the trip leaves.</p></div><div class='mode'>{mode}</div></div>")
+st.html(f"<div class='top'><div><h1>TripReady Agent</h1><p>The AI agent that keeps every seat paid and filled until the trip leaves.</p></div><div class='mode'>{mode}</div></div>")
 view = st.segmented_control("View", ["Friday evening", "Trip called off", "Your rules", "Activity"], default="Friday evening", label_visibility="collapsed", key="view") or "Friday evening"
 
 
@@ -236,7 +236,7 @@ def friday():
         order = [n for n in agent.SAMPLES if n in names] + [n for n in names if n not in agent.SAMPLES]
         sender = st.selectbox("Message from", order, key="sender")
         case = S.cases.setdefault(sender, {"chat": [], "result": None, "done": False, "n": 0})
-        st.html("".join(f"<div class='b {'t' if r == 'traveller' else 'a'}'><small>{esc(sender) if r == 'traveller' else 'Pakka'}</small>{esc(t)}</div>" for r, t in case["chat"]) or
+        st.html("".join(f"<div class='b {'t' if r == 'traveller' else 'a'}'><small>{esc(sender) if r == 'traveller' else 'TripReady'}</small>{esc(t)}</div>" for r, t in case["chat"]) or
                 "<span class='muted'>Send the message below, or write your own. Hindi, English or a mix all work with live AI.</span>")
         if not w["rules"]["on"]:
             st.warning("The agent is paused. Turn it on in Your rules.")
