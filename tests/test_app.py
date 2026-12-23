@@ -103,7 +103,7 @@ def click(at, label):
 def start():
     at = AppTest.from_file("../app.py", default_timeout=30).run()
     assert not at.exception, at.exception
-    return at
+    return click(at, "Meet the agent")
 
 
 def test_screen_story():

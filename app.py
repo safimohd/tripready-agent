@@ -1,5 +1,6 @@
 """TripReady Agent: keeps every seat paid and filled until the trip leaves."""
 import html
+from pathlib import Path
 
 import streamlit as st
 
@@ -65,6 +66,11 @@ S = st.session_state
 def reset():
     for k in list(S.keys()):
         del S[k]
+    S.view = "Friday evening"
+
+
+def meet_agent():
+    S.view = "Friday evening"
 
 
 if "w" not in S:
@@ -110,7 +116,17 @@ def think(sender, chat):
 # ---------- Header ----------
 mode = f"Live AI: <b>{esc(ai['model'])}</b>" if can_go_live() else "<b>Saved example</b>, live AI is off"
 st.html(f"<div class='top'><div><h1>TripReady Agent</h1><p>The AI agent that keeps every seat paid and filled until the trip leaves.</p></div><div class='mode'>{mode}</div></div>")
-view = st.segmented_control("View", ["Friday evening", "Trip called off", "Your rules", "Activity"], default="Friday evening", label_visibility="collapsed", key="view") or "Friday evening"
+if "view" not in S:
+    S.view = "The problem"
+view = st.segmented_control("View", ["The problem", "Friday evening", "Trip called off", "Your rules", "Activity"], label_visibility="collapsed", key="view") or "The problem"
+
+
+def problem():
+    left, right = st.columns([5, 2], gap="large", vertical_alignment="center")
+    left.video(str(Path(__file__).parent / "media" / "opening.mp4"))
+    with right:
+        st.html("<h3 style='margin:0 0 8px;padding:0'>Friday, 6:10 PM</h3>The trip leaves in 12 hours. Everything is ready. Then the messages start.<br><br><span class='muted'>30 seconds, best with sound.</span>")
+        st.button("Meet the agent", type="primary", on_click=meet_agent, width="stretch")
 
 
 def trip_banner():
@@ -404,7 +420,7 @@ def activity():
             show_trace(r)
 
 
-{"Friday evening": friday, "Trip called off": called_off, "Your rules": rules, "Activity": activity}[view]()
+{"The problem": problem, "Friday evening": friday, "Trip called off": called_off, "Your rules": rules, "Activity": activity}[view]()
 
 st.divider()
 x, y = st.columns([4, 1])
