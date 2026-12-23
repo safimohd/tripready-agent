@@ -19,6 +19,7 @@ def new_world():
         "rules": {"minimum": 11, "fee": 300, "on": True},
         "links": [],      # payment links that were sent
         "refunds": [],    # refunds, locked until their seat is refilled
+        "razorpay": [],   # links, payments and refunds, in order
         "log": [],
     }
 
@@ -174,6 +175,31 @@ def forecast(w, steps):
     return paid_count(w) - out, paid_count(w) - out + sum(s["kind"] in ("offer_seat", "ask_balance") for s in steps)
 
 
+# ---------- What would go to Razorpay. Simulated: nothing is sent. ----------
+# Request shapes follow Razorpay's public API docs. Amounts are in paise.
+EVENING = 1800009000      # Friday 15 January 2027, 4 PM IST
+HOURS = {"7 PM": 3, "8 PM": 4, "9 PM": 5, "10 PM": 6}
+
+
+def razorpay(w, text, amount, feature, call=None, body=None):
+    w["razorpay"].append({"text": text, "amount": amount, "feature": feature, "call": call, "body": body})
+
+
+def send_link(w, kind, person, amount, seat_of, deadline):
+    w["links"].append({"kind": kind, "person": person, "amount": amount, "status": "sent", "seat_of": seat_of, "deadline": deadline})
+    what = f"{TRIP['name']}: " + (f"{seat_of}'s seat" if seat_of else "seat" if kind == "seat" else "balance")
+    razorpay(w, f"Link sent to {person}, closes at {deadline}", amount, "Payment Links", "POST /v1/payment_links",
+             {"amount": amount * 100, "currency": "INR", "description": what, "customer": {"name": person},
+              "expire_by": EVENING + HOURS[deadline] * 3600, "reference_id": f"trip16jan-{len(w['links'])}",
+              "notes": {"trip": TRIP["name"], "replaces": seat_of or "none"}})
+
+
+def send_refund(w, r):
+    razorpay(w, f"Refund to {r['to']} for {r['seat_of']}'s seat", -r["amount"], "Refunds", f"POST /v1/payments/pay_{r['to']}_demo/refund",
+             {"amount": r["amount"] * 100, "speed": "normal", "receipt": f"seat-{r['seat_of'].lower()}",
+              "notes": {"trip": TRIP["name"], "seat": r["seat_of"]}})
+
+
 # ---------- Actions. Only called after the organiser approves. ----------
 def apply_plan(w, steps, deadline="8 PM"):
     steps = price_steps(w, steps)
@@ -187,10 +213,11 @@ def apply_plan(w, steps, deadline="8 PM"):
             w["people"][n]["status"] = "left"
             st = "locked" if s["wait_for"] else "started" if s["amount"] else "none"
             w["refunds"].append({"seat_of": n, "to": s["pay_to"], "amount": -s["amount"], "status": st})
+            if st == "started":
+                send_refund(w, w["refunds"][-1])
             w["log"].append(f"{n} left the trip. " + (f"Refund to {s['pay_to']} waits for a new payment." if st == "locked" else f"Refund: Rs {-s['amount']}."))
         elif k in ("offer_seat", "ask_balance"):
-            seat = k == "offer_seat"
-            w["links"].append({"kind": "seat" if seat else "balance", "person": n, "amount": s["amount"], "status": "sent", "seat_of": s["seat_of"], "deadline": deadline})
+            send_link(w, "seat" if k == "offer_seat" else "balance", n, s["amount"], s["seat_of"], deadline)
             if n in w["waiting"]:
                 w["waiting"].remove(n)
             w["log"].append(f"Payment link for Rs {s['amount']} sent to {n}, open until {deadline}.")
@@ -205,6 +232,7 @@ def pay(w, i):
         return
     l["status"] = "paid"
     w["log"].append(f"{l['person']} paid Rs {l['amount']}.")
+    razorpay(w, f"{l['person']} paid", l["amount"], "Payment received", "Webhook: payment_link.paid")
     if l["kind"] == "balance":
         p = w["people"][l["person"]]
         p["paid"] += l["amount"]
@@ -214,6 +242,7 @@ def pay(w, i):
     for r in w["refunds"]:
         if r["seat_of"] == l["seat_of"] and r["status"] == "locked":
             r["status"] = "started"
+            send_refund(w, r)
             w["log"].append(f"Refund of Rs {r['amount']} to {r['to']} started.")
 
 
@@ -224,11 +253,12 @@ def miss(w, i):
         return
     l["status"] = "missed"
     w["log"].append(f"{l['person']} didn't pay in time.")
+    razorpay(w, f"{l['person']}'s link closed unpaid", 0, "Payment Links", "Webhook: payment_link.expired")
     if l["kind"] == "balance":
         w["people"][l["person"]]["status"] = "out"
     if w["waiting"]:
         n = w["waiting"].pop(0)
-        w["links"].append({"kind": "seat", "person": n, "amount": PRICE, "status": "sent", "seat_of": l["seat_of"], "deadline": "9 PM"})
+        send_link(w, "seat", n, PRICE, l["seat_of"], "9 PM" if l["deadline"] in ("7 PM", "8 PM") else "10 PM")
         w["log"].append(f"Seat offered to {n}, the next person waiting.")
         return
     for r in w["refunds"]:

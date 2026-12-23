@@ -93,6 +93,16 @@ def test_reads_first_and_never_names_other_customers():
     assert W.check_plan(W.new_world(), [{"kind": "offer_seat", "person": "A friend"}])[1]
 
 
+def test_razorpay_trail_order_and_paise():
+    w = W.new_world(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
+    assert [e["feature"] for e in w["razorpay"]] == ["Payment Links"] * 2      # nothing refunded yet
+    W.pay(w, 0)
+    link, refund = w["razorpay"][0], w["razorpay"][-1]
+    assert link["body"]["amount"] == 400000 and refund["body"]["amount"] == 370000 and refund["call"].startswith("POST /v1/payments/")
+    from datetime import datetime, timezone, timedelta
+    assert datetime.fromtimestamp(link["body"]["expire_by"], timezone(timedelta(hours=5, minutes=30))).strftime("%d %b %Y %H:%M") == "15 Jan 2027 20:00"
+
+
 def click(at, label):
     b = [x for x in at.button if x.label == label]
     assert b, (label, [x.label for x in at.button])
@@ -108,7 +118,7 @@ def start():
 
 def test_screen_story():
     at = click(start(), "Let the agent handle it"); at = click(at, "Send reply"); at = click(at, "Approve plan")
-    at = click(at, "Priya pays"); at = click(at, "Karan pays")
+    at = click(click(at, "Open Priya's link"), "Pay ₹4,000"); at = click(click(at, "Open Karan's link"), "Pay ₹2,000")
     assert "The trip can run. 11 people have paid. ₹6,000 came in and ₹3,700 is going back." == at.success[0].value
 
 
@@ -142,7 +152,7 @@ def test_screen_reject_others_and_called_off():
     at.text_area[0].set_value("something new"); at = click(at, "Send to the agent")
     assert "Live AI is off" in at.error[0].value
     at = click(click(click(opened(at, "Coorg"), "Let the agent handle it"), "Ask Tara"), "Approve all")
-    assert at.success[0].value.startswith("Approved. 5 refunds started and 15")
+    assert at.success[0].value.startswith("Approved. 5 refunds started through Razorpay and 15")
 
 
 def test_screen_plan_goes_stale():

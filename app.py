@@ -34,6 +34,9 @@ st.html("""<style>
 div[class*="st-key-open_"] button{justify-content:flex-start;text-align:left;padding:10px 14px}
 div[class*="st-key-open_"] button>div{justify-content:flex-start;width:100%}
 div[class*="st-key-open_"] button p{text-align:left;line-height:1.4}
+.pay{background:#052761;color:#fff;border-radius:10px;padding:18px 20px}.pay .n{font-size:2.2rem;font-weight:700;margin:4px 0}
+.trail{display:flex;justify-content:space-between;gap:14px;border-left:4px solid #a9c3f2;padding:3px 0 3px 12px;margin:9px 0;line-height:1.4}
+.trail.in{border-color:#2f7d4f}.trail.out{border-color:#b3331a}.trail .money{white-space:nowrap}
 .muted{color:#4c5b6e}.money{font-weight:700;font-variant-numeric:tabular-nums}
 </style>""")
 
@@ -228,6 +231,8 @@ def show_plan(sender, case, key):
         low, high = W.forecast(w, kept)
         if any(s["kind"] != "handover" for s in kept):
             need = w["rules"]["minimum"]
+            if any(s["kind"] in ("offer_seat", "ask_balance") for s in kept) and w["waiting"]:
+                st.caption("If someone misses the deadline, their seat is offered to the next person waiting.")
             st.html(f"<b>Paid people:</b> {W.paid_count(w)} now, {low} if nobody new pays, {high} if everyone does. You need {need}.")
         st.html(f"<b>Why</b><br>{esc(r['reason'])}" + (f"<br><br><b>Least sure about</b><br>{esc(r['unsure'])}" if r["unsure"] else ""))
         # Another approved plan may have changed the trip since this one was made.
@@ -406,29 +411,61 @@ def conversation():
         payments()
 
 
+@st.dialog("Payment page")
+def checkout(i):
+    """What the traveller sees after opening the link."""
+    l = w["links"][i]
+    what = "Remaining balance" if l["kind"] == "balance" else f"{l['seat_of']}'s seat" if l["seat_of"] else "One seat"
+    st.html(f"<div class='pay'><div>{esc(W.TRIP['name'])}</div><div class='n'>{inr(l['amount'])}</div><div>{esc(what)}, for {esc(l['person'])}. Open until {l['deadline']}.</div></div>")
+    st.radio("Pay with", ["UPI", "Card", "Netbanking"], horizontal=True, key=f"method{i}")
+    if st.button(f"Pay {inr(l['amount'])}", type="primary", width="stretch", key=f"pay{i}"):
+        W.pay(w, i)
+        st.rerun()
+    st.caption("Demo page. In a real version, this is Razorpay's payment page. No money moves here.")
+
+
+def money_trail():
+    rows = ""
+    for e in w["razorpay"]:
+        paid = e["feature"] == "Payment received"
+        amount = f"+ {inr(e['amount'])}" if paid else f"− {inr(e['amount'])}" if e["amount"] < 0 else inr(e["amount"]) if e["amount"] else ""
+        rows += (f"<div class='trail {'in' if paid else 'out' if e['amount'] < 0 else ''}'><div><b>{esc(e['text'])}</b><br><span class='muted'>Razorpay {esc(e['feature'])}</span></div>"
+                 f"<div class='money'>{amount}</div></div>")
+    st.html(rows)
+
+
 def payments():
     if not w["links"] and not w["refunds"]:
         return
     with st.container(border=True):
-        st.subheader("Payments")
-        st.caption("Simulated. In a real version, Razorpay would send these links and refunds.")
+        st.subheader("Money, through Razorpay")
+        st.caption("Simulated. No real links, payments or refunds.")
         for i, l in enumerate(w["links"]):
-            state = {"sent": f"open until {l['deadline']}", "paid": "paid", "missed": "not paid in time"}[l["status"]]
-            st.html(f"<b>{esc(l['person'])}</b>, {inr(l['amount'])}: {state}")
             if l["status"] == "sent":
+                st.html(f"<b>{esc(l['person'])}</b> has a {inr(l['amount'])} link, open until {l['deadline']}")
                 a, b = st.columns(2)
-                if a.button(f"{l['person']} pays", key=f"p{i}", width="stretch"):
-                    W.pay(w, i)
-                    st.rerun()
+                if a.button(f"Open {l['person']}'s link", key=f"p{i}", width="stretch", type="primary"):
+                    checkout(i)
                 if b.button("Deadline passes", key=f"m{i}", width="stretch"):
                     W.miss(w, i)
                     st.rerun()
         for r in w["refunds"]:
-            txt = {"locked": "waiting for a new payment", "started": "started", "none": "not given, please message them"}[r["status"]]
-            st.html(f"<b>Refund to {esc(r['to'])}</b> for {esc(r['seat_of'])}'s seat, {inr(r['amount'])}: {txt}")
+            if r["status"] == "locked":
+                st.html(f"🔒 <b>{inr(r['amount'])} refund to {esc(r['to'])}</b> is locked until {esc(r['seat_of'])}'s seat is paid for")
+            elif r["status"] == "none":
+                st.html(f"<b>No refund for {esc(r['seat_of'])}'s seat</b> under your policy. Please message {esc(r['to'])} yourself.")
+        if w["razorpay"]:
+            st.html("<b>Money trail</b>")
+            money_trail()
+            calls = [e for e in w["razorpay"] if e["call"]]
+            with st.expander("What Razorpay would send and receive"):
+                for e in calls:
+                    st.html(f"<b>{esc(e['call'])}</b><br>{esc(e['text'])}")
+                    if e["body"]:
+                        st.json(e["body"], expanded=False)
         if not any(l["status"] == "sent" for l in w["links"]):
-            got = sum(l["amount"] for l in w["links"] if l["status"] == "paid")
-            back = sum(r["amount"] for r in w["refunds"] if r["status"] == "started")
+            got = sum(e["amount"] for e in w["razorpay"] if e["feature"] == "Payment received")
+            back = sum(-e["amount"] for e in w["razorpay"] if e["feature"] == "Refunds")
             paid, need = W.paid_count(w), w["rules"]["minimum"]
             line = f"{paid} people have paid. {inr(got)} came in and {inr(back)} is going back."
             (st.success if paid >= need else st.warning)(("The trip can run. " if paid >= need else f"The trip is still {need - paid} short, so you decide if it runs. ") + line)
@@ -462,7 +499,7 @@ def called_off():
     c = {k: sum(r["Choice"] == k for r in rows) for k in W.CHOICES}
     st.html(f"<b>{c['New date']}</b> move date, <b>{c['Credit']}</b> keep a credit, <b>{c['Refund']}</b> get a refund. Money going back: <b>{inr(c['Refund'] * W.PRICE)}</b> of {inr(len(rows) * W.PRICE)}.")
     if o["done"]:
-        st.success(f"Approved. {c['Refund']} refunds started and {c['New date'] + c['Credit']} travellers stay with you. Simulated.")
+        st.success(f"Approved. {c['Refund']} refunds started through Razorpay and {c['New date'] + c['Credit']} travellers stay with you. Simulated.")
         return
     unclear = [r["Traveller"] for r in rows if r["Choice"] == "Unclear"]
     if unclear:
