@@ -132,13 +132,33 @@ def guessed_people(w, sender, steps, text):
     return guessed, any(COUNT[m.lower()] < len(group) for m in VAGUE.findall(text))
 
 
-def ask_who(w, sender, meaning, trace, tokens):
-    """The one question that is always safe to ask, written by fixed rules when the AI keeps guessing."""
+def unnamed(w, sender, said):
+    """The message says how many people can't come, but names nobody from the booking."""
+    group = W.find_booking(w, sender).get("group", {})
+    return len(group) > 1 and any(COUNT[m.lower()] < len(group) for m in VAGUE.findall(said)) and not any(re.search(rf"\b{re.escape(n)}\b", said, re.I) for n in group)
+
+
+def ask_language(meaning, said):
+    """Hindi or English when we are sure, otherwise None."""
+    lang = (meaning or {}).get("language", "").lower()
+    if re.search(r"hindi|hinglish", lang) or (not lang and re.search(r"\b(nahi|chahiye|chalega|kar do)\b", said, re.I)):
+        return "hindi"
+    return "english" if "english" in lang or not lang else None
+
+
+def ask_who(w, sender, meaning, said, trace, tokens):
+    """Who is leaving? The one question that matters most, written by fixed rules so the wording is always clean."""
     names = list(W.find_booking(w, sender).get("group", {}))
-    hindi = "hin" in (meaning or {}).get("language", "").lower()
+    hindi = ask_language(meaning, said) == "hindi"
     pick = f"{', '.join(names[:-1])} {'ya' if hindi else 'or'} {names[-1]}"
-    q = f"Kaun next weekend jayega, aur kiska refund karna hai: {pick}?" if hindi else f"Who is moving to the next date, and who needs the refund: {pick}?"
-    reply = f"{names[-2]} next weekend, {names[-1]} ka refund" if hindi else f"{names[-2]} next date, refund for {names[-1]}"
+    when = "next weekend" if re.search(r"next weekend", said, re.I) else "next date"
+    both = re.search(r"refund", said, re.I) and re.search(r"next (weekend|date|week)", said, re.I)
+    if hindi:
+        q = f"Kaun {when} jayega, aur kiska refund karna hai: {pick}?" if both else f"Kaun nahi aa payega, aur unhe next date chahiye ya refund: {pick}?"
+        reply = f"{names[-2]} {when}, {names[-1]} ka refund"
+    else:
+        q = f"Who is moving to the {when}, and who needs the refund: {pick}?" if both else f"Who can't come, and would they like the next date or a refund: {pick}?"
+        reply = f"{names[-2]} {when}, refund for {names[-1]}"
     return {"type": "ask", "question": q, "example_reply": reply, "trace": trace, "tokens": tokens, "live": True}
 
 
@@ -206,13 +226,15 @@ def run(ai, w, sender, chat, meaning=None):
                 elif bad_questions < 2 and question_problem(str(a["question"]), trace):
                     bad_questions += 1
                     out = {"error": question_problem(str(a["question"]), trace)}
+                elif not asked and unnamed(w, sender, said) and ask_language(meaning, said):
+                    return ask_who(w, sender, meaning, said, trace, tokens)
                 else:
                     return {"type": "ask", "question": plain(a["question"], 300), "example_reply": plain(a.get("example_reply"), 300), "trace": trace, "tokens": tokens, "live": True}
             elif name == "propose_plan" and (guess := guessed_people(w, sender, a.get("steps"), said))[0] and (not guesses or (guess[1] and not asked)):
                 guesses += 1
                 trace.append(("Fixed rules stopped a guess about who is leaving", {"not_named": guess[0]}))
                 if guess[1] and not asked and guesses > 1:
-                    return ask_who(w, sender, meaning, trace, tokens)
+                    return ask_who(w, sender, meaning, said, trace, tokens)
                 out = {"error": f"{sender} never named {', '.join(guess[0])}. Don't guess who is leaving. Use ask_traveller to ask who moves and who needs a refund. "
                                 f"Propose this again only if the message clearly means them, such as \"I can't come\" from {sender} or \"none of us can come\"."}
             elif name == "propose_plan":

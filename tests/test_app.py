@@ -149,6 +149,17 @@ def test_never_guesses_who_is_leaving():
     assert go([[leave]], chat=[("traveller", "2 log nahi aa payenge")])[0]["steps"][0]["kind"] == "handover"
 
 
+def test_question_wording_is_always_clean():
+    first, look = [("traveller", agent.SAMPLES["Rohan"])], ("find_booking", {"name": "Rohan"})
+    bad = ("ask_traveller", {"question": "Batao kaun ka seat next weekend jayega aur kaun ka refund chahiye: Isha, Aman ya Dev?"})
+    clean = "Kaun next weekend jayega, aur kiska refund karna hai: Rohan, Isha, Aman ya Dev?"
+    assert go([[look], [bad]], chat=first)[0]["question"] == clean
+    for lang, text, want in [("Hindi", "Two people can't come. One can go next weekend, refund the other.", clean), ("English", "Two people can't come", "Who can't come, and would they like"), ("Telugu", "Two people can't come", "Batao")]:
+        f = Fake([[look], [bad]])
+        q = agent.run({"client": f, "model": "x"}, new(), "Rohan", [("traveller", "x")], {"language": lang, "english": text})["question"]
+        assert q.startswith(want), q
+
+
 def test_razorpay_trail_order_and_paise():
     w = new(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
     assert [e["feature"] for e in w["razorpay"]] == ["Payment Links"] * 2      # nothing refunded yet
