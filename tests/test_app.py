@@ -107,33 +107,48 @@ def start():
 
 
 def test_screen_story():
-    at = click(start(), "Send to the agent"); at = click(at, "Send reply"); at = click(at, "Approve plan")
+    at = click(start(), "Let the agent handle it"); at = click(at, "Send reply"); at = click(at, "Approve plan")
     at = click(at, "Priya pays"); at = click(at, "Karan pays")
     assert "The trip can run. 11 people have paid. ₹6,000 came in and ₹3,700 is going back." == at.success[0].value
 
 
 def test_screen_changed_fee_is_learned():
-    at = click(click(start(), "Send to the agent"), "Send reply")
+    at = click(click(start(), "Let the agent handle it"), "Send reply")
     [x for x in at.number_input if "Refund" in x.label][0].set_value(3500).run()
     at = click(click(at, "Approve plan"), "Use it next time")
     assert at.session_state.w["rules"]["fee"] == 500 and at.session_state.w["refunds"][0]["amount"] == 3500
 
 
 def test_screen_drop_replacement_uses_policy():
-    at = click(click(start(), "Send to the agent"), "Send reply")
+    at = click(click(start(), "Let the agent handle it"), "Send reply")
     [c for c in at.checkbox if "Priya" in c.label][0].uncheck().run()
     at = click(at, "Approve plan")
     assert at.session_state.w["refunds"][0] == {"seat_of": "Dev", "to": "Rohan", "amount": 0, "status": "none"}
 
 
+def opened(at, name):
+    at.button(key=f"open_{name}").click().run()
+    assert not at.exception, at.exception
+    return at
+
+
 def test_screen_reject_others_and_called_off():
-    at = click(click(click(start(), "Send to the agent"), "Send reply"), "Reject")
+    at = click(click(click(start(), "Let the agent handle it"), "Send reply"), "Reject")
     assert not at.session_state.w["links"]
     for n in ("Karan", "Leela"):
-        at.selectbox(key="sender").set_value(n).run(); at = click(click(at, "Send to the agent"), "Approve plan")
-    at.selectbox(key="sender").set_value("Joel").run()
+        at = click(click(opened(at, n), "Let the agent handle it"), "Approve plan")
+    at = opened(at, "own")
+    at.selectbox(key="own_sender").set_value("Joel").run()
     at.text_area[0].set_value("something new"); at = click(at, "Send to the agent")
     assert "Live AI is off" in at.error[0].value
-    at.segmented_control(key="view").set_value("Trip called off").run() if hasattr(at, "segmented_control") else at.button_group(key="view").set_value(["Trip called off"]).run()
-    at = click(click(click(at, "Sort all 20 replies"), "Ask Tara"), "Approve all")
+    at = click(click(click(opened(at, "Coorg"), "Let the agent handle it"), "Ask Tara"), "Approve all")
     assert at.success[0].value.startswith("Approved. 5 refunds started and 15")
+
+
+def test_screen_plan_goes_stale():
+    at = click(click(start(), "Let the agent handle it"), "Send reply")          # Rohan's plan also asks Karan to pay
+    at = click(click(opened(at, "Karan"), "Let the agent handle it"), "Approve plan")
+    at = opened(at, "Rohan")
+    assert "trip changed" in at.warning[0].value and [b for b in at.button if b.label == "Approve plan"][0].disabled
+    at = click(click(at, "Plan again"), "Approve plan")
+    assert [l["person"] for l in at.session_state.w["links"]] == ["Karan", "Priya"]

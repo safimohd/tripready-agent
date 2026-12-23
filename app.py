@@ -13,7 +13,7 @@ LIVE_RUNS_PER_VISITOR = 25
 LIVE_RUNS_TOTAL = 400      # protects the AI key if the link travels
 
 st.html("""<style>
-.block-container{max-width:1120px;padding-top:4.6rem}
+.block-container{max-width:1240px;padding-top:4.6rem}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:4px}
 .top h1{font-size:2rem;line-height:1.1;margin:0;padding:0;color:#2f2f73;letter-spacing:-.02em}
 .top p{margin:6px 0 0;color:#55556e}
@@ -28,6 +28,12 @@ st.html("""<style>
 .b{max-width:88%;width:fit-content;padding:9px 13px;border-radius:12px;margin:7px 0;line-height:1.45;overflow-wrap:anywhere}
 .b.t{background:#f1f1f8}.b.a{background:#dff3e6;margin-left:auto}
 .b small{display:block;font-weight:600;color:#55556e;margin-bottom:1px}
+.steps{display:flex;gap:6px;margin:2px 0 6px;flex-wrap:wrap}
+.step{flex:1 1 120px;border-top:4px solid #dcdcea;padding-top:7px;font-size:.9rem;color:#5f5f78}
+.step.done{border-color:#2f7d4f;color:#1d1d33}.step.now{border-color:#2f2f73;color:#2f2f73;font-weight:700}.step.stop{border-color:#b3331a;color:#b3331a;font-weight:700}
+div[class*="st-key-open_"] button{justify-content:flex-start;text-align:left;padding:10px 14px}
+div[class*="st-key-open_"] button>div{justify-content:flex-start;width:100%}
+div[class*="st-key-open_"] button p{text-align:left;line-height:1.4}
 .muted{color:#55556e}.money{font-weight:700;font-variant-numeric:tabular-nums}
 </style>""")
 
@@ -66,11 +72,11 @@ S = st.session_state
 def reset():
     for k in list(S.keys()):
         del S[k]
-    S.view = "Friday evening"
+    S.view = "Inbox"
 
 
 def meet_agent():
-    S.view = "Friday evening"
+    S.view = "Inbox"
 
 
 if "w" not in S:
@@ -118,7 +124,7 @@ mode = f"Live AI: <b>{esc(ai['model'])}</b>" if can_go_live() else "<b>Saved exa
 st.html(f"<div class='top'><div><h1>TripReady Agent</h1><p>The AI agent that keeps every seat paid and filled until the trip leaves.</p></div><div class='mode'>{mode}</div></div>")
 if "view" not in S:
     S.view = "The problem"
-view = st.segmented_control("View", ["The problem", "Friday evening", "Trip called off", "Your rules", "Activity"], label_visibility="collapsed", key="view") or "The problem"
+view = st.segmented_control("View", ["The problem", "Inbox", "Your rules", "Activity"], label_visibility="collapsed", key="view") or "The problem"
 
 
 def problem():
@@ -180,7 +186,7 @@ def refund_key(base, s):
     return f"{base}_r_{s['person']}_{bool(s['wait_for'])}"
 
 
-def show_plan(sender, case):
+def show_plan(sender, case, key):
     r = case["result"]
     with st.container(border=True):
         st.subheader("The agent's plan")
@@ -190,7 +196,7 @@ def show_plan(sender, case):
         if r["understood"]:
             st.html("<b>What it understood</b><br>" + "<br>".join(esc(u) for u in r["understood"]))
         st.html("<b>What it suggests</b>")
-        base = f"{sender}_{case['n']}"
+        base = f"{key}_{case['n']}"
         # Read the ticks first: dropping one step can change the money in another.
         ticked = [S.get(f"{base}_k{i}", True) for i in range(len(r["steps"]))]
         kept = [dict(s) for s, on in zip(r["steps"], ticked) if on]
@@ -201,11 +207,11 @@ def show_plan(sender, case):
         kept = W.price_steps(w, kept)
         changed_fee = None
         for s in kept:
-            key = refund_key(base, s)
-            if s["kind"] == "refund" and key in S and S[key] != -s["amount"]:
-                s["set_amount"] = S[key]
+            field = refund_key(base, s)
+            if s["kind"] == "refund" and field in S and S[field] != -s["amount"]:
+                s["set_amount"] = S[field]
                 if s["wait_for"]:
-                    changed_fee = W.PRICE - S[key]
+                    changed_fee = W.PRICE - S[field]
         rule_amount = {s["person"]: -s["amount"] for s in kept if s["kind"] == "refund"}
         kept = W.price_steps(w, kept)
         now = {(s["kind"], s["person"]): s for s in kept}
@@ -224,9 +230,17 @@ def show_plan(sender, case):
             need = w["rules"]["minimum"]
             st.html(f"<b>Paid people:</b> {W.paid_count(w)} now, {low} if nobody new pays, {high} if everyone does. You need {need}.")
         st.html(f"<b>Why</b><br>{esc(r['reason'])}" + (f"<br><br><b>Least sure about</b><br>{esc(r['unsure'])}" if r["unsure"] else ""))
+        # Another approved plan may have changed the trip since this one was made.
+        stale = W.check_plan(w, kept)[1] if kept else []
+        if stale:
+            st.warning("The trip changed after this plan was made. " + " ".join(stale))
+            if st.button("Plan again", key=f"{base}_again"):
+                ask_agent(sender, case, case["chat"])
         a, b = st.columns(2)
-        if a.button("Approve plan", type="primary", width="stretch", disabled=not kept, key=f"{sender}_ok"):
+        if a.button("Approve plan", type="primary", width="stretch", disabled=not kept or bool(stale), key=f"{base}_ok"):
+            before = len(w["links"])
             done = W.apply_plan(w, kept, deadline)
+            case["links"] = list(range(before, len(w["links"])))
             w["log"].append(f"Organiser approved the plan for {sender}" + (f", removing {len(r['steps']) - len(kept)} step(s)." if len(kept) < len(r["steps"]) else "."))
             msg = reply_after(done, deadline)
             if msg:
@@ -235,7 +249,7 @@ def show_plan(sender, case):
                 case["chat"].append(("agent", f"Here is your payment link. Please pay by {deadline} to keep the seat."))
             case["result"], case["done"], case["fee"] = None, True, changed_fee
             st.rerun()
-        if b.button("Reject", width="stretch", key=f"{sender}_no"):
+        if b.button("Reject", width="stretch", key=f"{base}_no"):
             w["log"].append(f"Organiser rejected the plan for {sender}. Nothing was sent.")
             case["result"], case["done"], case["rejected"] = None, True, True
             st.rerun()
@@ -258,52 +272,125 @@ def show_trace(r):
                 st.caption(f"{r['tokens']} AI tokens used for this step.")
 
 
-def friday():
+STEPS = ["Message arrives", "Understand it", "Check the facts", "Make a plan", "You decide", "Money moves"]
+
+
+def show_steps(now, stopped=False):
+    """The same journey for every message. now = index of the current step, 6 when finished."""
+    st.html("<div class='steps'>" + "".join(
+        f"<div class='step {'done' if i < now else 'stop' if i == now and stopped else 'now' if i == now else ''}'>{'You said no' if i == now and stopped else name}</div>"
+        for i, name in enumerate(STEPS)) + "</div>")
+
+
+def step_of(case):
+    r = case["result"]
+    if r:
+        return 1 if r["type"] == "ask" else 4
+    if case.get("rejected"):
+        return 4
+    if case["done"]:
+        return 5 if any(w["links"][i]["status"] == "sent" for i in case.get("links", [])) else 6
+    return 0
+
+
+def status_of(case):
+    if case.get("rejected"):
+        return "You said no"
+    return {0: "New", 1: "Agent asked a question", 4: "Needs your decision", 5: "Waiting for payment", 6: "Done"}[step_of(case)]
+
+
+def get_case(key):
+    return S.cases.setdefault(key, {"past": [], "chat": [], "result": None, "done": False, "n": 0})
+
+
+def ask_agent(sender, case, chat):
+    with st.spinner("Understanding the message, checking the facts, making a plan..."):
+        r = think(sender, chat)
+    if r["type"] == "error":
+        st.error(r["why"])
+        return
+    if case["done"]:
+        case["past"] += case["chat"]
+    if r["type"] == "ask":
+        chat = chat + [("agent", r["question"])]
+    case.update(chat=chat, result=r, done=False, fee=None, rejected=False, n=case["n"] + 1)
+    S.traces.append((sender, r))
+    st.rerun()
+
+
+def open_item(name):
+    S.open = name
+
+
+def inbox():
+    S.setdefault("open", "Rohan")
+    menu, body = st.columns([3, 10], gap="medium")
+    with menu:
+        st.html("<b>Messages</b>")
+        items = [(n, n, agent.SAMPLES[n], status_of(get_case(n))) for n in agent.SAMPLES]
+        off = "New" if not S.off else "Done" if S.off["done"] else "Needs your decision"
+        items.append(("Coorg", "Coorg group, 20 replies", "The trek is called off", off))
+        items.append(("own", "Write your own", "Test the agent with any message", ""))
+        for key, title, preview, status in items:
+            short = preview if len(preview) < 34 else preview[:31].rsplit(" ", 1)[0].rstrip(".,") + "..."
+            st.button(f"**{title}**  \n{short}" + (f"  \n*{status}*" if status else ""), key=f"open_{key}", width="stretch",
+                      type="primary" if S.open == key else "secondary", on_click=open_item, args=(key,))
+    with body:
+        if S.open == "Coorg":
+            show_steps(0 if not S.off else 6 if S.off["done"] else 1 if any(r["Choice"] == "Unclear" for r in S.off["rows"]) else 4)
+            called_off()
+        else:
+            conversation()
+
+
+def conversation():
+    own = S.open == "own"
+    if own:
+        names = [n for n, p in w["people"].items() if p["status"] == "going"]
+        S.own_sender = S.get("own_sender") if S.get("own_sender") in names else "Nikhil" if "Nikhil" in names else names[0]
+    sender = S.own_sender if own else S.open
+    key = f"own_{sender}" if own else sender
+    case = get_case(key)
+    show_steps(step_of(case), case.get("rejected", False))
     trip_banner()
-    left, right = st.columns([5, 6], gap="large")
+    left, right = st.columns([5, 6], gap="medium")
     with left:
-        names = [n for n, p in w["people"].items() if p["status"] == "going" or n in S.cases]
-        order = [n for n in agent.SAMPLES if n in names] + [n for n in names if n not in agent.SAMPLES]
-        sender = st.selectbox("Message from", order, key="sender")
-        case = S.cases.setdefault(sender, {"chat": [], "result": None, "done": False, "n": 0})
-        st.html("".join(f"<div class='b {'t' if r == 'traveller' else 'a'}'><small>{esc(sender) if r == 'traveller' else 'TripReady'}</small>{esc(t)}</div>" for r, t in case["chat"]) or
-                "<span class='muted'>Send the message below, or write your own. Hindi, English or a mix all work with live AI.</span>")
+        if own:
+            st.selectbox("Who is writing?", names, key="own_sender")
+        waiting = not own and not case["chat"]
+        bubbles = case["past"] + case["chat"] + ([("traveller", agent.SAMPLES[sender])] if waiting else [])
+        st.html("".join(f"<div class='b {'t' if r == 'traveller' else 'a'}'><small>{esc(sender) if r == 'traveller' else 'TripReady'}</small>{esc(t)}</div>" for r, t in bubbles) or
+                "<span class='muted'>Type anything a traveller might send. There is no saved answer for this one.</span>")
         if not w["rules"]["on"]:
             st.warning("The agent is paused. Turn it on in Your rules.")
+        elif waiting:
+            if st.button("Let the agent handle it", type="primary"):
+                ask_agent(sender, case, [("traveller", agent.SAMPLES[sender])])
         elif not case["result"] or case["result"]["type"] == "ask":
             asking = bool(case["result"])
-            default = agent.SAMPLES.get(sender, "") if not case["chat"] else agent.SAMPLE_REPLY if asking and sender == "Rohan" else ""
-            with st.form(f"f_{sender}_{len(case['chat'])}", border=False):
-                text = st.text_area("Reply as " + sender if asking else "WhatsApp message", default, max_chars=600, height=110, key=f"t_{sender}_{len(case['chat'])}")
+            default = agent.SAMPLE_REPLY if asking and key == "Rohan" and not case["past"] else ""
+            count = len(case["past"]) + len(case["chat"])
+            with st.form(f"f_{key}_{count}", border=False):
+                text = st.text_area(f"{sender} replies" if asking else f"New message from {sender}", default, max_chars=600, height=100, key=f"t_{key}_{count}",
+                                    placeholder="Kal nahi aa paunga, mera cousin meri jagah aa sakta hai?")
                 go = st.form_submit_button("Send reply" if asking else "Send to the agent", type="primary")
             if go and text.strip():
-                history = [] if case["done"] else case["chat"]
-                chat = history + [("traveller", text.strip())]
-                with st.spinner("Reading, checking the booking, then planning..."):
-                    r = think(sender, chat)
-                if r["type"] == "error":
-                    st.error(r["why"])
-                else:
-                    if r["type"] == "ask":
-                        chat = chat + [("agent", r["question"])]
-                    case.update(chat=chat, result=r, done=False, fee=None, rejected=False, n=case["n"] + 1)
-                    S.traces.append((sender, r))
-                    st.rerun()
+                ask_agent(sender, case, ([] if case["done"] else case["chat"]) + [("traveller", text.strip())])
     with right:
         r = case["result"]
         if r and r["type"] == "plan":
-            show_plan(sender, case)
+            show_plan(sender, case, key)
         elif r and r["type"] == "ask":
             with st.container(border=True):
                 st.subheader("The agent needs one answer")
-                st.html("It couldn't tell something important from the message, so it asked instead of guessing. Reply on the left to continue.")
+                st.html("Something important wasn't clear, so it asked instead of guessing. Send the reply to continue.")
                 show_meaning(r)
                 show_trace(r)
         elif case.get("rejected"):
-            st.info("You rejected this plan. No message, link or refund was sent.")
-        elif not w["links"] and not case["done"]:
-            st.html("<div style='padding-top:28px'><b>It's Friday evening. The trip leaves at 6 AM.</b><br><br>You need 11 fully paid people, and you have exactly 11. Then a message arrives.<br><br>"
-                    "The agent will read it, check the booking and either ask a question or suggest a plan. Nothing happens until you approve.</div>")
+            st.info("You said no to this plan. No message, link or refund was sent.")
+        elif not case["done"]:
+            st.html("<div style='padding-top:8px'><b>Every message takes the same path</b><br><br>The agent works out what the traveller wants. It checks the booking, payments and your rules. "
+                    "Then it either asks one question or suggests a plan.<br><br>Nothing is sent and no money moves until you approve.</div>")
         if case.get("fee") is not None:
             with st.container(border=True):
                 st.html(f"<b>You used a {inr(case['fee'])} change fee instead of {inr(w['rules']['fee'])}.</b><br>Should the agent suggest this next time?")
@@ -348,10 +435,10 @@ def payments():
 
 
 def called_off():
-    st.html("<h3 style='margin:8px 0 4px'>The Coorg trek is called off. 20 travellers have replied.</h3><span class='muted'>Everyone paid ₹4,000 and could choose a new date, a credit or a full refund. The agent sorts the replies. Unclear ones wait for an answer.</span>")
+    st.html("<h3 style='margin:8px 0 4px'>The Coorg trek is called off. 20 travellers have replied.</h3><span class='muted'>Everyone paid ₹4,000 and could choose a new date, a credit or a full refund. Unclear replies wait for an answer.</span>")
     if not S.off:
         st.dataframe([{"Traveller": n, "Reply": t} for n, t, _ in W.REPLIES], hide_index=True, width="stretch", height=320)
-        if st.button("Sort all 20 replies", type="primary", disabled=not w["rules"]["on"]):
+        if st.button("Let the agent handle it", type="primary", disabled=not w["rules"]["on"]):
             pairs, live = [(n, t) for n, t, _ in W.REPLIES], False
             picks = [c for _, _, c in W.REPLIES]
             if can_go_live():
@@ -420,7 +507,7 @@ def activity():
             show_trace(r)
 
 
-{"The problem": problem, "Friday evening": friday, "Trip called off": called_off, "Your rules": rules, "Activity": activity}[view]()
+{"The problem": problem, "Inbox": inbox, "Your rules": rules, "Activity": activity}[view]()
 
 st.divider()
 x, y = st.columns([4, 1])
