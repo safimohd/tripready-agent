@@ -15,26 +15,26 @@ LIVE_RUNS_TOTAL = 400      # protects the AI key if the link travels
 st.html("""<style>
 .block-container{max-width:1240px;padding-top:4.6rem}
 .top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:4px}
-.top h1{font-size:2rem;line-height:1.1;margin:0;padding:0;color:#2f2f73;letter-spacing:-.02em}
-.top p{margin:6px 0 0;color:#55556e}
-.mode{font-size:.85rem;color:#55556e}.mode b{color:#1d1d33}
-.trip{background:#2f2f73;color:#fff;border-radius:14px;padding:18px 22px;margin:4px 0 8px}
+.top h1{font-size:2rem;line-height:1.1;margin:0;padding:0;color:#052761;letter-spacing:-.02em}
+.top p{margin:6px 0 0;color:#4c5b6e}
+.mode{font-size:.85rem;color:#4c5b6e}.mode b{color:#192839}
+.trip{background:#052761;color:#fff;border-radius:14px;padding:18px 22px;margin:4px 0 8px}
 .trip .row{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;align-items:baseline}
-.trip .n{font-size:1.5rem;font-weight:700}.trip .s{color:#d5d5ee}
+.trip .n{font-size:1.5rem;font-weight:700}.trip .s{color:#cfdcf5}
 .seats{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
 .seat{border-radius:7px;padding:5px 11px;font-size:.88rem;font-weight:600;background:#dff3e6;color:#12532c}
-.seat.owes{background:#ffe3b0;color:#5e3a00}.seat.hold{background:transparent;color:#fff;border:1.5px dashed #b9b9e6;padding:3.5px 9.5px}
-.seat.open{background:#46468c;color:#e3e3f6}
+.seat.owes{background:#ffe3b0;color:#5e3a00}.seat.hold{background:transparent;color:#fff;border:1.5px dashed #a9c3f2;padding:3.5px 9.5px}
+.seat.open{background:#0a44a9;color:#e3ecfb}
 .b{max-width:88%;width:fit-content;padding:9px 13px;border-radius:12px;margin:7px 0;line-height:1.45;overflow-wrap:anywhere}
-.b.t{background:#f1f1f8}.b.a{background:#dff3e6;margin-left:auto}
-.b small{display:block;font-weight:600;color:#55556e;margin-bottom:1px}
+.b.t{background:#f1f5fc}.b.a{background:#dff3e6;margin-left:auto}
+.b small{display:block;font-weight:600;color:#4c5b6e;margin-bottom:1px}
 .steps{display:flex;gap:6px;margin:2px 0 6px;flex-wrap:wrap}
-.step{flex:1 1 120px;border-top:4px solid #dcdcea;padding-top:7px;font-size:.9rem;color:#5f5f78}
-.step.done{border-color:#2f7d4f;color:#1d1d33}.step.now{border-color:#2f2f73;color:#2f2f73;font-weight:700}.step.stop{border-color:#b3331a;color:#b3331a;font-weight:700}
+.step{flex:1 1 120px;border-top:4px solid #d5deeb;padding-top:7px;font-size:.9rem;color:#4c5b6e}
+.step.done{border-color:#2f7d4f;color:#192839}.step.now{border-color:#1364f1;color:#1364f1;font-weight:700}.step.stop{border-color:#b3331a;color:#b3331a;font-weight:700}
 div[class*="st-key-open_"] button{justify-content:flex-start;text-align:left;padding:10px 14px}
 div[class*="st-key-open_"] button>div{justify-content:flex-start;width:100%}
 div[class*="st-key-open_"] button p{text-align:left;line-height:1.4}
-.muted{color:#55556e}.money{font-weight:700;font-variant-numeric:tabular-nums}
+.muted{color:#4c5b6e}.money{font-weight:700;font-variant-numeric:tabular-nums}
 </style>""")
 
 esc = lambda t: html.escape(str(t))

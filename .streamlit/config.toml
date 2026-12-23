@@ -1,9 +1,9 @@
 [theme]
 base = "light"
-primaryColor = "#2f2f73"
+primaryColor = "#1364f1"
 backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f1f1f8"
-textColor = "#1d1d33"
+secondaryBackgroundColor = "#f1f5fc"
+textColor = "#192839"
 font = "Hanken Grotesk:https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap"
 baseRadius = "0.6rem"
 
