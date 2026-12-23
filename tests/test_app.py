@@ -23,7 +23,7 @@ class Fake:
         return N(choices=[N(message=N(content=None if calls else t, tool_calls=calls))], usage=N(total_tokens=10))
 
 
-def go(turns, w=None, chat=(("traveller", "hi"),)):
+def go(turns, w=None, chat=(("traveller", "Aman next weekend, Dev ka refund"),)):
     f = Fake(turns)
     return agent.run({"client": f, "model": "x"}, w or new(), "Rohan", list(chat)), f
 
@@ -88,7 +88,7 @@ def test_agent_cannot_set_amount_or_loop():
     assert r["steps"][0]["amount"] == 0 and r["steps"][0]["pay_to"] == "Rohan"
     r, _ = go(["text", "text"]); assert r["steps"][0]["kind"] == "handover"
     r, _ = go([[("propose_plan", "{bad")]] * 9); assert r["steps"][0]["kind"] == "handover"
-    asked = [("traveller", "a"), ("agent", "q"), ("traveller", "b"), ("agent", "q"), ("traveller", "c")]
+    asked = [("traveller", "a"), ("agent", "q"), ("traveller", "b"), ("agent", "q"), ("traveller", "Aman next weekend, Dev ka refund")]
     r, _ = go([[("ask_traveller", {"question": "again?"})], [FULL]], chat=asked); assert r["type"] == "plan"
 
 
@@ -131,6 +131,22 @@ def test_waiting_list_never_reaches_a_traveller():
     assert r["type"] == "plan" and r["steps"][0]["kind"] == "handover"
     assert not agent.private_question("Priya ko Dev ki seat chahiye?", new(), "Rohan", chat)
     assert agent.private_question("Minimum 11 chahiye, aap aa rahe ho?", new(), "Rohan", chat)
+
+
+def test_never_guesses_who_is_leaving():
+    first, look = [("traveller", agent.SAMPLES["Rohan"])], ("find_booking", {"name": "Rohan"})
+    guess = plan(("ask_balance", "Karan", {}), ("move_date", "Rohan", {}), ("refund", "Dev", {}), ("offer_seat", "Priya", {"seat_of": "Dev"}))
+    good = ("ask_traveller", {"question": "Kaun next weekend jayega, aur kiska refund: Isha, Aman ya Dev?"})
+    r, f = go([[look], [guess], [good]], chat=first)
+    assert r["type"] == "ask" and "never named Rohan, Dev" in f.sent[2][-1]["content"]
+    r, _ = go([[look], [guess], [guess]], chat=first)      # guesses twice: the fixed question is used
+    assert r["type"] == "ask" and all(n in r["question"] for n in ("Rohan", "Isha", "Aman", "Dev")) and r["question"].count("?") == 1
+    r, _ = go([[look], [FULL]], chat=first + [("agent", "Kaun?"), ("traveller", agent.SAMPLE_REPLY)])
+    assert r["type"] == "plan" and len(r["steps"]) == 4
+    me = plan(("ask_balance", "Karan", {}), ("move_date", "Rohan", {}))      # "I can't come" is clear, so one check and then through
+    assert go([[look], [me], [me]], chat=[("traveller", "Main nahi aa paunga, next weekend chalega")])[0]["type"] == "plan"
+    leave = plan(("handover", "Leela", {}))
+    assert go([[leave]], chat=[("traveller", "2 log nahi aa payenge")])[0]["steps"][0]["kind"] == "handover"
 
 
 def test_razorpay_trail_order_and_paise():

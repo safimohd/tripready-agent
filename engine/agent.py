@@ -101,9 +101,9 @@ def private_question(q, w, sender, chat=()):
     has = lambda n, text: re.search(rf"\b{re.escape(n)}\b", text, re.I)
     others = [n for n in [*w["people"], *w["waiting"], *(l["person"] for l in w["links"])] if n not in group and has(n, q) and not has(n, said)]
     if others:
-        return f"{', '.join(dict.fromkeys(others))} is not in {sender}'s booking. Never mention other customers. This booking has: {', '.join(group)}. If you already know what each of them wants, propose the plan now."
+        return f"{', '.join(dict.fromkeys(others))} is not in {sender}'s booking. Never mention other customers. This booking has: {', '.join(group)}. If the message already names who is leaving, propose the plan. If not, ask who."
     if re.search(r"\bminimum\b|waiting list|waitlist", q, re.I):
-        return "Seat numbers and the waiting list are for the organiser, not the traveller. If you already know what the traveller wants, propose the plan now."
+        return "Seat numbers and the waiting list are for the organiser, not the traveller. If the message already names who is leaving, propose the plan. If not, ask who."
     return None
 
 
@@ -116,6 +116,30 @@ def question_problem(q, trace):
     if q.count("?") > 1 or len(q) > 170:
         return "That is more than one question. Ask only who or what is unclear, in one short sentence."
     return None
+
+
+COUNT = {"1": 1, "one": 1, "ek": 1, "2": 2, "two": 2, "do": 2, "3": 3, "three": 3, "teen": 3, "4": 4, "four": 4, "char": 4, "chaar": 4}
+VAGUE = re.compile(rf"\b({'|'.join(COUNT)})\s+(?:of\s+(?:us|them|my|the)|(?:more\s+)?(?:log|logo|people|persons?|friends?|members?|travell?ers?|dost|bande|jan|jane)|can.?t|cannot|won.?t|nahi)\b", re.I)
+
+
+def guessed_people(w, sender, steps, text):
+    """Who the plan moves or refunds although the traveller never named them. Returns (names, sure it is a guess)."""
+    group = W.find_booking(w, sender).get("group", {})
+    if len(group) < 2 or not isinstance(steps, list):
+        return [], False
+    leaving = [str(s.get("person")) for s in steps if isinstance(s, dict) and s.get("kind") in ("move_date", "refund")]
+    guessed = [n for n in dict.fromkeys(leaving) if n in group and not re.search(rf"\b{re.escape(n)}\b", text, re.I)]
+    return guessed, any(COUNT[m.lower()] < len(group) for m in VAGUE.findall(text))
+
+
+def ask_who(w, sender, meaning, trace, tokens):
+    """The one question that is always safe to ask, written by fixed rules when the AI keeps guessing."""
+    names = list(W.find_booking(w, sender).get("group", {}))
+    hindi = "hin" in (meaning or {}).get("language", "").lower()
+    pick = f"{', '.join(names[:-1])} {'ya' if hindi else 'or'} {names[-1]}"
+    q = f"Kaun next weekend jayega, aur kiska refund karna hai: {pick}?" if hindi else f"Who is moving to the next date, and who needs the refund: {pick}?"
+    reply = f"{names[-2]} next weekend, {names[-1]} ka refund" if hindi else f"{names[-2]} next date, refund for {names[-1]}"
+    return {"type": "ask", "question": q, "example_reply": reply, "trace": trace, "tokens": tokens, "live": True}
 
 
 def missed_seats(w, steps):
@@ -142,7 +166,8 @@ def run(ai, w, sender, chat, meaning=None):
     if meaning:
         talk += f"\n\nThe last message in plain English (written in {meaning['language']}):\n<traveller_message>{meaning['english']}</traveller_message>"
     msgs = [{"role": "system", "content": system(w)}, {"role": "user", "content": f"New WhatsApp chat with {sender}:\n{talk}"}]
-    trace, tokens, nudged, improved, bad_questions = [], 0, False, False, 0
+    trace, tokens, nudged, improved, bad_questions, guesses = [], 0, False, False, 0, 0
+    said = " ".join([t for role, t in chat if role == "traveller"] + ([meaning["english"]] if meaning else []))
     asked = sum(r == "agent" for r, _ in chat)
     tools = TOOLS
     for _ in range(MAX_TURNS):
@@ -183,6 +208,13 @@ def run(ai, w, sender, chat, meaning=None):
                     out = {"error": question_problem(str(a["question"]), trace)}
                 else:
                     return {"type": "ask", "question": plain(a["question"], 300), "example_reply": plain(a.get("example_reply"), 300), "trace": trace, "tokens": tokens, "live": True}
+            elif name == "propose_plan" and (guess := guessed_people(w, sender, a.get("steps"), said))[0] and (not guesses or (guess[1] and not asked)):
+                guesses += 1
+                trace.append(("Fixed rules stopped a guess about who is leaving", {"not_named": guess[0]}))
+                if guess[1] and not asked and guesses > 1:
+                    return ask_who(w, sender, meaning, trace, tokens)
+                out = {"error": f"{sender} never named {', '.join(guess[0])}. Don't guess who is leaving. Use ask_traveller to ask who moves and who needs a refund. "
+                                f"Propose this again only if the message clearly means them, such as \"I can't come\" from {sender} or \"none of us can come\"."}
             elif name == "propose_plan":
                 steps, errors = W.check_plan(w, a.get("steps"))
                 for x in steps:
