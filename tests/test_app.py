@@ -121,6 +121,18 @@ def test_reads_first_and_never_names_other_customers():
     assert W.check_plan(new(), [{"kind": "offer_seat", "person": "A friend"}])[1]
 
 
+def test_waiting_list_never_reaches_a_traveller():
+    chat = [("traveller", agent.SAMPLES["Rohan"]), ("agent", "Kaun next weekend, kiska refund?"), ("traveller", agent.SAMPLE_REPLY)]
+    look, leak = ("find_booking", {"name": "Rohan"}), ("ask_traveller", {"question": "Neha ya Imran, kiski seat confirm karein to minimum 11 paid rahe: Neha ya Imran?"})
+    r, f = go([[look], [leak], [leak], [leak], [FULL]], chat=chat)
+    assert r["type"] == "plan" and [s["person"] for s in r["steps"]] == [s["person"] for s in FULL[1]["steps"]]
+    assert "Neha, Imran is not in Rohan's booking" in f.sent[2][-1]["content"]
+    r, _ = go([[look]] + [[leak]] * 8, chat=chat[:1])      # keeps trying: a person takes over, the names never go out
+    assert r["type"] == "plan" and r["steps"][0]["kind"] == "handover"
+    assert not agent.private_question("Priya ko Dev ki seat chahiye?", new(), "Rohan", chat)
+    assert agent.private_question("Minimum 11 chahiye, aap aa rahe ho?", new(), "Rohan", chat)
+
+
 def test_razorpay_trail_order_and_paise():
     w = new(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
     assert [e["feature"] for e in w["razorpay"]] == ["Payment Links"] * 2      # nothing refunded yet

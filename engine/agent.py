@@ -22,10 +22,11 @@ How to work:
    If the message says how many people can't come but not who, first ask who they are and whether each wants the next date or a refund.
    If a friend wants to join but has no name yet, ask for the name only after you know who is leaving.
    Example in Hindi: "Kaun next weekend jayega, aur kiska refund karna hai: Asha, Bala ya Charu?"
+   Only ask about the traveller's own booking. Never ask a traveller who else should get a seat, and never mention the waiting list, other customers or the minimum number to them. The organiser decides those.
 4. Otherwise call propose_plan. The organiser will approve, change or reject it.
 
 What a good plan does:
-- Keeps the trip at or above its minimum number of fully paid people. If people leaving would drop it below, look for ways to recover it, including unpaid balances (ask_balance) and a replacement traveller (offer_seat).
+- Keeps the trip at or above its minimum number of fully paid people. If people leaving would drop it below, look for ways to recover it, including unpaid balances (ask_balance) and a replacement traveller (offer_seat). Collect unpaid balances before you offer extra seats to people who are waiting.
 - If someone wants a refund, tries to refill that seat. Set seat_of on the offer to the person whose seat is refilled.
 - If a traveller names a friend who wants to join, offer the seat to that friend before the waiting list.
 - Uses move_date when someone is happy with the next date.
@@ -93,12 +94,21 @@ def understand(ai, chat):
     return {"language": language[:40], "english": plain(english, 900)} if english.strip() else None
 
 
-def question_problem(q, trace, w, sender):
-    """Small models sometimes ask too much. These checks send a poor question back."""
-    group = set(W.find_booking(w, sender).get("group", {}))
-    others = [n for n in w["people"] if n not in group and re.search(rf"\b{n}\b", q, re.I)]
+def private_question(q, w, sender, chat=()):
+    """A traveller must never see other customers, the waiting list or the trip's seat numbers."""
+    group = list(W.find_booking(w, sender).get("group", {}))
+    said = " ".join(t for r, t in chat if r == "traveller")      # a friend the traveller named is fine
+    has = lambda n, text: re.search(rf"\b{re.escape(n)}\b", text, re.I)
+    others = [n for n in [*w["people"], *w["waiting"], *(l["person"] for l in w["links"])] if n not in group and has(n, q) and not has(n, said)]
     if others:
-        return f"{', '.join(others)} is not in {sender}'s booking. Never mention other customers. This booking has: {', '.join(group)}."
+        return f"{', '.join(dict.fromkeys(others))} is not in {sender}'s booking. Never mention other customers. This booking has: {', '.join(group)}. If you already know what each of them wants, propose the plan now."
+    if re.search(r"\bminimum\b|waiting list|waitlist", q, re.I):
+        return "Seat numbers and the waiting list are for the organiser, not the traveller. If you already know what the traveller wants, propose the plan now."
+    return None
+
+
+def question_problem(q, trace):
+    """Small models sometimes ask too much. These checks send a poor question back."""
     if not any(label.startswith("Looked up the booking") for label, _ in trace):
         return "Look up the booking first, so you can name the people."
     if re.search(r"full name|surname|last name|poora naam|pura naam|phone number|mobile number", q, re.I):
@@ -122,7 +132,7 @@ def missed_seats(w, steps):
     waiting = [n for n in w["waiting"] if n not in planned] if free > 0 else []
     if not owes and not waiting:
         return None
-    return {"error": f"With this plan only {high} people will have paid, and {w['rules']['minimum']} are needed. Improve it, or propose it again if there is a good reason.",
+    return {"error": f"With this plan only {high} people will have paid, and {w['rules']['minimum']} are needed. Improve it, or propose it again if there is a good reason. Start with unpaid balances. The organiser decides this, so don't ask the traveller.",
             "unpaid_balances": owes, "people_waiting": waiting, "open_seats_after_plan": free}
 
 
@@ -134,8 +144,9 @@ def run(ai, w, sender, chat, meaning=None):
     msgs = [{"role": "system", "content": system(w)}, {"role": "user", "content": f"New WhatsApp chat with {sender}:\n{talk}"}]
     trace, tokens, nudged, improved, bad_questions = [], 0, False, False, 0
     asked = sum(r == "agent" for r, _ in chat)
+    tools = TOOLS
     for _ in range(MAX_TURNS):
-        r = ai["client"].chat.completions.create(model=ai["model"], messages=msgs, tools=TOOLS)
+        r = ai["client"].chat.completions.create(model=ai["model"], messages=msgs, tools=tools)
         tokens += getattr(getattr(r, "usage", None), "total_tokens", 0) or 0
         m = r.choices[0].message
         if not m.tool_calls:
@@ -162,9 +173,14 @@ def run(ai, w, sender, chat, meaning=None):
             elif name == "ask_traveller" and str(a.get("question") or "").strip():
                 if asked >= 2:
                     out = {"error": "You already asked twice. Propose a plan, or use handover."}
-                elif bad_questions < 2 and question_problem(str(a["question"]), trace, w, sender):
+                elif private_question(str(a["question"]), w, sender, chat):      # never let through, however often it tries
+                    out = {"error": private_question(str(a["question"]), w, sender, chat)}
+                    trace.append(("Fixed rules stopped a question about other customers", {"question": plain(a["question"], 300)}))
+                    if asked:      # the traveller already answered, so the next step is a plan
+                        tools = [t for t in TOOLS if t["function"]["name"] != "ask_traveller"]
+                elif bad_questions < 2 and question_problem(str(a["question"]), trace):
                     bad_questions += 1
-                    out = {"error": question_problem(str(a["question"]), trace, w, sender)}
+                    out = {"error": question_problem(str(a["question"]), trace)}
                 else:
                     return {"type": "ask", "question": plain(a["question"], 300), "example_reply": plain(a.get("example_reply"), 300), "trace": trace, "tokens": tokens, "live": True}
             elif name == "propose_plan":
