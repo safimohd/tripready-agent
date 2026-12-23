@@ -84,6 +84,10 @@ def test_no_full_name_question_and_reply_is_ready():
     assert "first name is enough" in f.sent[2][-1]["content"] and r["example_reply"] == "Dev"
 
 
+def test_no_long_dashes():
+    assert agent.plain("Rohan\u20142 log me se kaun?", 99) == "Rohan, 2 log me se kaun?" and agent.plain("3\u20135 din \u2013 ok", 99) == "3-5 din, ok"
+
+
 def test_poor_questions_and_weak_plans_go_back():
     look, good = ("find_booking", {"name": "Rohan"}), "Kaun next weekend jayega, aur kiska refund: Isha, Aman ya Dev?"
     r, f = go([[("ask_traveller", {"question": good})], [look], [("ask_traveller", {"question": "Who moves? Refund in whose name? Is Priya coming on 23 Jan?"})], [("ask_traveller", {"question": good})]])
