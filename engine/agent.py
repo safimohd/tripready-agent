@@ -15,6 +15,8 @@ How to work:
    - Every message is about THIS trip, which leaves on {leaves}. "Next weekend" or "next date" means {next_date}.
    - A friend who wants to join wants a seat on THIS trip, in place of someone who is leaving. Never ask which date the friend wants.
    - A refund always goes back to the person who paid. Never ask whose name it should be in.
+   - If someone can't come and names a person to take their seat, you know enough. Offer the seat to that person (offer_seat with seat_of) and refund the one who is leaving. Don't ask anything.
+   - A first name is enough. Never ask for a full name, phone number or ID.
 3. If you can't tell WHO something applies to, or what they want, call ask_traveller with ONE short, friendly question. Ask only what blocks the plan.
    Write in the same language and letters the traveller used, in simple words, with at most one question mark, and name the people they can choose from.
    If the message says how many people can't come but not who, first ask who they are and whether each wants the next date or a refund.
@@ -51,7 +53,8 @@ TOOLS = [
     _fn("get_policy", "The organiser's written refund policy."),
     _fn("check_next_date", "Open seats on the next date."),
     _fn("waiting_list", "People who asked about this trip and are waiting."),
-    _fn("ask_traveller", "Ask the traveller one question when something important is missing.", {"question": STR}, ["question"]),
+    _fn("ask_traveller", "Ask the traveller one question when something important is missing.", {
+        "question": STR, "example_reply": {"type": "string", "description": "A realistic, short reply the traveller might send that fully answers the question, in their language. Used only to fill the demo box."}}, ["question", "example_reply"]),
     _fn("propose_plan", "Send the plan to the organiser for approval.", {
         "understood": {"type": "array", "items": STR, "description": "What the traveller wants, one short English line each."},
         "steps": {"type": "array", "items": {"type": "object", "properties": {
@@ -90,6 +93,8 @@ def question_problem(q, trace, w, sender):
         return f"{', '.join(others)} is not in {sender}'s booking. Never mention other customers. This booking has: {', '.join(group)}."
     if not any(label.startswith("Looked up the booking") for label, _ in trace):
         return "Look up the booking first, so you can name the people."
+    if re.search(r"full name|surname|last name|poora naam|pura naam|phone number|mobile number", q, re.I):
+        return "A first name is enough. Don't ask for a full name or number. If nothing else is unclear, propose the plan."
     if q.count("?") > 1 or len(q) > 170:
         return "That is more than one question. Ask only who or what is unclear, in one short sentence."
     return None
@@ -153,7 +158,7 @@ def run(ai, w, sender, chat, meaning=None):
                     bad_questions += 1
                     out = {"error": question_problem(str(a["question"]), trace, w, sender)}
                 else:
-                    return {"type": "ask", "question": str(a["question"])[:300], "trace": trace, "tokens": tokens, "live": True}
+                    return {"type": "ask", "question": str(a["question"])[:300], "example_reply": str(a.get("example_reply") or "")[:300], "trace": trace, "tokens": tokens, "live": True}
             elif name == "propose_plan":
                 steps, errors = W.check_plan(w, a.get("steps"))
                 short = None if errors or improved else missed_seats(w, steps)

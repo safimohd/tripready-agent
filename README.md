@@ -16,7 +16,7 @@ A traveller sends a messy WhatsApp message. The agent reads it, looks up the boo
     pip install -r requirements.txt
     streamlit run app.py
 
-Add `OPENAI_API_KEY` or `TOGETHER_API_KEY` in Streamlit Secrets for live AI. Without a key, saved examples run and the screen says so.
+Add `OPENAI_API_KEY` or `TOGETHER_API_KEY` in Streamlit Secrets for live AI. Add `OPENAI_MODEL` to choose the model. Without a key, saved examples run and the screen says so.
 
 Tests: `PYTHONPATH=. pytest tests`
 

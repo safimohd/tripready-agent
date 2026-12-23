@@ -583,13 +583,16 @@ def conversation():
                 ask_agent(sender, case, [("traveller", agent.SAMPLES[sender])])
         elif not case["result"] or case["result"]["type"] == "ask":
             asking = bool(case["result"])
-            default = agent.SAMPLE_REPLY if asking and key == "Rohan" and not case["past"] else ""
+            default = ""
+            if asking:      # a reply that fits the question, ready to send or edit
+                first = sum(r == "agent" for r, _ in case["chat"]) == 1
+                default = agent.SAMPLE_REPLY if key == "Rohan" and first and not case["past"] else case["result"].get("example_reply") or "Next date nahi chahiye, refund kar do please"
             if own and not case["past"] and not case["chat"]:      # real text, ready to send or change
                 when = "Kal" if w["trip"]["days_left"] == 1 else w["trip"]["date"].split(" ", 1)[1] + " ko"
-                default = f"{when} nahi aa paunga. Mera cousin Arjun meri jagah aa sakta hai?"
+                default = f"{when} aana nahi ho payega. Mera cousin Arjun meri jagah aa sakta hai?"
             count = len(case["past"]) + len(case["chat"])
             with st.expander(f"Demo: play {sender}'s part", expanded=asking or own, icon="🎭"):
-                st.caption(f"In real life, {sender} types this on WhatsApp and the agent picks it up.")
+                st.caption(f"In real life, {sender} types this on WhatsApp and the agent picks it up." + (" A message is ready. Send it, or edit it first." if default else ""))
                 with st.form(f"f_{key}_{count}", border=False):
                     text = st.text_area(f"{sender}'s message", default, max_chars=600, height=100, key=f"t_{key}_{count}",
                                         placeholder=f"Type what {sender} would write")

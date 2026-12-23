@@ -46,7 +46,8 @@ def find_model(secrets):
         if not key:
             continue
         client = OpenAI(api_key=key, base_url=base, timeout=40, max_retries=1)
-        for m in _models(key, base, fallback):
+        chosen = _key(env.replace("API_KEY", "MODEL"), secrets)      # optional, e.g. OPENAI_MODEL
+        for m in ([chosen] if chosen else []) + _models(key, base, fallback):
             try:
                 r = client.chat.completions.create(model=m, tools=PING, messages=[{"role": "user", "content": "Call the ready tool with ok=true."}])
                 if r.choices[0].message.tool_calls:

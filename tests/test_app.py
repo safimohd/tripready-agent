@@ -78,6 +78,12 @@ def test_agent_cannot_set_amount_or_loop():
     r, _ = go([[("ask_traveller", {"question": "again?"})], [FULL]], chat=asked); assert r["type"] == "plan"
 
 
+def test_no_full_name_question_and_reply_is_ready():
+    look = ("find_booking", {"name": "Rohan"})
+    r, f = go([[look], [("ask_traveller", {"question": "Arjun ka full name kya hai?"})], [("ask_traveller", {"question": "Isha, Aman ya Dev?", "example_reply": "Dev"})]])
+    assert "first name is enough" in f.sent[2][-1]["content"] and r["example_reply"] == "Dev"
+
+
 def test_poor_questions_and_weak_plans_go_back():
     look, good = ("find_booking", {"name": "Rohan"}), "Kaun next weekend jayega, aur kiska refund: Isha, Aman ya Dev?"
     r, f = go([[("ask_traveller", {"question": good})], [look], [("ask_traveller", {"question": "Who moves? Refund in whose name? Is Priya coming on 23 Jan?"})], [("ask_traveller", {"question": good})]])
@@ -177,7 +183,7 @@ def test_screen_reject_others_and_called_off():
 
 def test_demo_box_is_filled_and_empty_box_says_so():
     at = at_trip(click(start(), "← All trips"), "sakleshpur23")
-    assert at.text_area[0].value.startswith("23 Jan ko nahi aa paunga")
+    assert at.text_area[0].value.startswith("23 Jan ko aana nahi ho payega")
     at.text_area[0].set_value(""); at = click(at, "Send as Abhay")
     assert "box is empty" in at.warning[0].value
 
