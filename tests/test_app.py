@@ -1,0 +1,120 @@
+import json
+from types import SimpleNamespace as N
+
+from streamlit.testing.v1 import AppTest
+
+from engine import agent, world as W
+
+
+class Fake:
+    """Plays back tool calls and records what the agent sent."""
+    def __init__(self, turns):
+        self.turns, self.sent = list(turns), []
+        self.chat = N(completions=N(create=self.create))
+
+    def create(self, **kw):
+        self.sent.append(json.loads(json.dumps(kw["messages"])))
+        t = self.turns.pop(0)
+        calls = [N(id=str(i), function=N(name=n, arguments=a if isinstance(a, str) else json.dumps(a))) for i, (n, a) in enumerate(t)] if isinstance(t, list) else None
+        return N(choices=[N(message=N(content=None if calls else t, tool_calls=calls))], usage=N(total_tokens=10))
+
+
+def go(turns, w=None, chat=(("traveller", "hi"),)):
+    f = Fake(turns)
+    return agent.run({"client": f, "model": "x"}, w or W.new_world(), "Rohan", list(chat)), f
+
+
+def plan(*steps):
+    return ("propose_plan", {"understood": ["x"], "steps": [dict(kind=k, person=p, why="y", **e) for k, p, e in steps], "reason": "r", "unsure": "u"})
+
+
+FULL = plan(("move_date", "Aman", {}), ("offer_seat", "Priya", {"seat_of": "Dev"}), ("ask_balance", "Karan", {}), ("refund", "Dev", {}))
+
+
+def test_main_story_money():
+    w = W.new_world()
+    assert W.paid_count(w) == 11
+    r, _ = go([[("find_booking", {"name": "rohan"}), ("get_trip", {})], [FULL]], w)
+    assert r["type"] == "plan" and W.forecast(w, r["steps"]) == (9, 11)
+    W.apply_plan(w, r["steps"])
+    assert W.paid_count(w) == 9 and w["refunds"][0] == {"seat_of": "Dev", "to": "Rohan", "amount": 3700, "status": "locked"}
+    W.pay(w, 1)
+    assert w["refunds"][0]["status"] == "locked"      # Karan's money doesn't unlock Dev's refund
+    W.pay(w, 0); W.pay(w, 0)
+    assert W.paid_count(w) == 11 and w["refunds"][0]["status"] == "started"
+
+
+def test_replacement_chain_and_nobody_pays():
+    w = W.new_world()
+    steps, e = W.check_plan(w, FULL[1]["steps"]); assert not e
+    W.apply_plan(w, steps)
+    W.miss(w, 0)
+    assert w["links"][-1]["person"] == "Neha" and w["links"][-1]["seat_of"] == "Dev"
+    W.pay(w, 2)
+    assert w["refunds"][0]["status"] == "started"
+    w = W.new_world(); w["waiting"] = []
+    W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0]); W.miss(w, 0)
+    assert w["refunds"][0]["status"] == "none"
+
+
+def test_bad_plans_go_back():
+    for bad in [("refund", "Priya", {}), ("refund", "Karan", {}), ("ask_balance", "Isha", {}), ("offer_seat", "Neha", {}), ("offer_seat", "Isha", {}), ("wire_money", "Dev", {})]:
+        r, f = go([[plan(bad)], [plan(("move_date", "Aman", {}))]])
+        assert r["steps"][0]["kind"] == "move_date" and "problems" in f.sent[1][-1]["content"], bad
+    w = W.new_world(); W.apply_plan(w, W.check_plan(w, FULL[1]["steps"])[0])
+    assert W.check_plan(w, [{"kind": "ask_balance", "person": "Karan"}])[1]
+
+
+def test_agent_cannot_set_amount_or_loop():
+    r, _ = go([[plan(("refund", "Dev", {"amount": 16000, "set_amount": 4000, "pay_to": "Stranger"}))]])
+    assert r["steps"][0]["amount"] == 0 and r["steps"][0]["pay_to"] == "Rohan"
+    r, _ = go(["text", "text"]); assert r["steps"][0]["kind"] == "handover"
+    r, _ = go([[("propose_plan", "{bad")]] * 9); assert r["steps"][0]["kind"] == "handover"
+    asked = [("traveller", "a"), ("agent", "q"), ("traveller", "b"), ("agent", "q"), ("traveller", "c")]
+    r, _ = go([[("ask_traveller", {"question": "again?"})], [FULL]], chat=asked); assert r["type"] == "plan"
+
+
+def click(at, label):
+    b = [x for x in at.button if x.label == label]
+    assert b, (label, [x.label for x in at.button])
+    b[0].click().run(); assert not at.exception, at.exception
+    return at
+
+
+def start():
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    assert not at.exception, at.exception
+    return at
+
+
+def test_screen_story():
+    at = click(start(), "Send to the agent"); at = click(at, "Send reply"); at = click(at, "Approve plan")
+    at = click(at, "Priya pays"); at = click(at, "Karan pays")
+    assert "The trip can run. 11 people have paid. ₹6,000 came in and ₹3,700 is going back." == at.success[0].value
+
+
+def test_screen_changed_fee_is_learned():
+    at = click(click(start(), "Send to the agent"), "Send reply")
+    [x for x in at.number_input if "Refund" in x.label][0].set_value(3500).run()
+    at = click(click(at, "Approve plan"), "Use it next time")
+    assert at.session_state.w["rules"]["fee"] == 500 and at.session_state.w["refunds"][0]["amount"] == 3500
+
+
+def test_screen_drop_replacement_uses_policy():
+    at = click(click(start(), "Send to the agent"), "Send reply")
+    [c for c in at.checkbox if "Priya" in c.label][0].uncheck().run()
+    at = click(at, "Approve plan")
+    assert at.session_state.w["refunds"][0] == {"seat_of": "Dev", "to": "Rohan", "amount": 0, "status": "none"}
+
+
+def test_screen_reject_others_and_called_off():
+    at = click(click(click(start(), "Send to the agent"), "Send reply"), "Reject")
+    assert not at.session_state.w["links"]
+    for n in ("Karan", "Leela"):
+        at.selectbox(key="sender").set_value(n).run(); at = click(click(at, "Send to the agent"), "Approve plan")
+    at.selectbox(key="sender").set_value("Joel").run()
+    at.text_area[0].set_value("something new"); at = click(at, "Send to the agent")
+    assert "Live AI is off" in at.error[0].value
+    at.segmented_control(key="view").set_value("Trip called off").run() if hasattr(at, "segmented_control") else at.button_group(key="view").set_value(["Trip called off"]).run()
+    at = click(click(click(at, "Sort all 20 replies"), "Ask Tara"), "Approve all")
+    assert at.success[0].value.startswith("Approved. 5 refunds started and 15")
